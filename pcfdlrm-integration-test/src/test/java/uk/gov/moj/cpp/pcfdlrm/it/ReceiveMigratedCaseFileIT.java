@@ -37,6 +37,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -368,6 +369,69 @@ class ReceiveMigratedCaseFileIT {
         final JsonObject material = event.getJsonObject("courtDocument").getJsonArray("materials").getJsonObject(0);
         assertThat(ZonedDateTime.parse(material.getString("receivedDateTime")).toInstant(), is(libraUploadDateTime.toInstant()));
         assertThat(material.containsKey("uploadDateTime"), is(false));
+
+        receiveMigratedCaseFileHelper.verifyMigratedCaseAccepted(addMaterialHelper, submissionId, caseId, caseUrn);
+    }
+
+    // A migrated LIBRA IDPC (bundle 1) is not unbundled: it is uploaded and sent to Progression once, whole,
+    // in the IDPC section, and never marked as an unbundled document. Upload location 32 is unique across the run.
+    @Test
+    void shouldStoreLibraIdpcBundleWholeInIdpcSectionOnAccept() {
+        final String submissionId = UUID.randomUUID().toString();
+        final String caseId = UUID.randomUUID().toString();
+        final String defendantId = UUID.randomUUID().toString();
+        final String caseUrn = RandomStringUtils.secure().nextAlphanumeric(10);
+        final String idpcLocation = "http://inazure/secrets/32";
+
+        final String staticPayLoad = getStringFromResource("command-json/pcfdlrm.command.receive-migrated-case-file-with-allocation-decision.json")
+                .replace("SUBMISSION_ID", submissionId)
+                .replace("CASE_ID", caseId)
+                .replace("CASE_URN", caseUrn)
+                .replace("DEFENDANT_ID", defendantId)
+                .replace("HEARING_DATE", LocalDate.now().plusDays(1).toString())
+                .replace("\"migrationSourceSystemName\": \"XHIBIT\"", "\"migrationSourceSystemName\": \"LIBRA\"");
+
+        final JsonObject receiveMigratedCaseFile = JsonObjects.createReader(new StringReader(staticPayLoad)).readObject();
+        receiveMigratedCaseFileHelper.receiveMigratedCaseFile(JsonObjects.createObjectBuilder(receiveMigratedCaseFile)
+                .add("materials", JsonObjects.createArrayBuilder().add(createObjectBuilder()
+                        .add("id", randomUUID().toString())
+                        .add("azureLocation", idpcLocation)
+                        .add("fileName", "bundle-1.pdf")
+                        .add("fileType", "1")
+                        .add("documentType", 2)))
+                .build()
+                .toString());
+
+        final JsonObject materialAdded = receiveMigratedCaseFileHelper.nextMaterialAdded(addMaterialHelper).payloadAsJsonObject();
+        assertThat(materialAdded.getString("sectionCode"), is("IDPC"));
+        assertThat(materialAdded.getString("documentCategory"), is("Defendant level"));
+        assertThat(materialAdded.getString("documentTypeId"), is(LIBRA_BUNDLE_DOCUMENT_TYPE_IDS.get("1")));
+        assertThat(materialAdded.getJsonObject("material").getString("documentType"), is("IDPC bundle"));
+        assertThat(materialAdded.getJsonObject("material").containsKey("isUnbundledDocument"), is(false));
+
+        final JsonObject upload = receiveMigratedCaseFileHelper.uploadFileRequestsFor(idpcLocation, 1).get(0);
+        assertThat(upload.containsKey("isUnbundledDocument"), is(false));
+        assertThat(upload.getJsonObject("_metadata").getJsonObject("ccMetadata").getString("sectionCode"), is("IDPC"));
+
+        final String materialId = randomUUID().toString();
+        sendMaterialAdded(createMaterialAddedPayload(materialId, caseId, defendantId, "Defendant level", null, LIBRA_BUNDLE_DOCUMENT_TYPE_IDS.get("1")));
+
+        receiveMigratedCaseFileHelper.verifyMigratedCaseFileReceived(addMaterialHelper, submissionId);
+        receiveMigratedCaseFileHelper.triggerAcceptMigratedCase(caseId);
+
+        final JsonObject materialReady = receiveMigratedCaseFileHelper.nextMaterialReadyForCourtDocument(addMaterialHelper).payloadAsJsonObject();
+        assertThat(materialReady.getString("materialId"), is(materialId));
+
+        final Map<String, JsonObject> addCourtDocumentRequests = receiveMigratedCaseFileHelper.addCourtDocumentRequestsByMaterialIdFor(caseId, 1);
+        assertThat(addCourtDocumentRequests.keySet(), is(Set.of(materialId)));
+        final JsonObject addCourtDocument = addCourtDocumentRequests.get(materialId);
+        final JsonObject courtDocument = addCourtDocument.getJsonObject("courtDocument");
+        assertThat(addCourtDocument.containsKey("isUnbundledDocument"), is(false));
+        assertThat(courtDocument.containsKey("isUnbundledDocument"), is(false));
+        assertThat(courtDocument.getString("documentTypeId"), is(LIBRA_BUNDLE_DOCUMENT_TYPE_IDS.get("1")));
+        assertThat(courtDocument.getJsonArray("materials").size(), is(1));
+        assertThat(courtDocument.getJsonObject("documentCategory").getJsonObject("defendantDocument").getJsonArray("defendants").getString(0), is(defendantId));
+        assertThat(courtDocument.getJsonObject("documentCategory").getJsonObject("defendantDocument").getJsonArray("defendants").size(), is(1));
 
         receiveMigratedCaseFileHelper.verifyMigratedCaseAccepted(addMaterialHelper, submissionId, caseId, caseUrn);
     }

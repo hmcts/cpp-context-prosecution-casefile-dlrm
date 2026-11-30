@@ -20,6 +20,7 @@ import static uk.gov.justice.services.integrationtest.utils.jms.JmsMessageConsum
 import static uk.gov.justice.services.test.utils.core.matchers.JsonEnvelopeMatcher.jsonEnvelope;
 import static uk.gov.justice.services.test.utils.core.matchers.JsonEnvelopeMetadataMatcher.metadata;
 import static uk.gov.justice.services.test.utils.core.matchers.JsonEnvelopePayloadMatcher.payload;
+import static uk.gov.moj.cpp.pcfdlrm.helper.AddMaterialHelper.UPLOAD_FILE_URL;
 import static uk.gov.moj.cpp.pcfdlrm.helper.EventSelector.MATERIAL_ADDED_EVENT;
 import static uk.gov.moj.cpp.pcfdlrm.helper.EventSelector.MATERIAL_READY_FOR_COURT_DOCUMENT;
 import static uk.gov.moj.cpp.pcfdlrm.helper.EventSelector.MIGRATED_CASE_FILE_PROCESSED;
@@ -310,6 +311,25 @@ public class ReceiveMigratedCaseFileHelper extends AbstractTestHelper {
                                 return jsonReader.readObject();
                             }
                         }));
+    }
+
+    public List<JsonObject> uploadFileRequestsFor(final String fileCloudLocation, final int expectedRequests) {
+        await()
+                .atMost(30, TimeUnit.SECONDS)
+                .untilAsserted(() -> assertThat(findUploadFileRequests(fileCloudLocation).size(), is(expectedRequests)));
+
+        return findUploadFileRequests(fileCloudLocation).stream()
+                .map(loggedRequest -> {
+                    try (final JsonReader jsonReader = createReader(new StringReader(loggedRequest.getBodyAsString()))) {
+                        return jsonReader.readObject();
+                    }
+                })
+                .toList();
+    }
+
+    private static List<LoggedRequest> findUploadFileRequests(final String fileCloudLocation) {
+        return findAll(postRequestedFor(urlPathMatching(UPLOAD_FILE_URL))
+                .withRequestBody(containing(fileCloudLocation)));
     }
 
     private static List<LoggedRequest> findAddCourtDocumentRequests(final String caseId) {

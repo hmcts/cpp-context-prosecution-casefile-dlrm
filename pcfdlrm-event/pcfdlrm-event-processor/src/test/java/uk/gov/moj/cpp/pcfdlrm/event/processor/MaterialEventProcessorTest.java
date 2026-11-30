@@ -20,6 +20,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static uk.gov.justice.services.messaging.Envelope.envelopeFrom;
 import static uk.gov.justice.services.messaging.Envelope.metadataBuilder;
@@ -158,6 +159,10 @@ class MaterialEventProcessorTest {
         materialEventProcessor.handleMaterialAdded(materialAddedEvent);
 
         verifyUploadMaterialWhenMaterialAddedEventForNonSJP(materialAddedEvent, jsonEnvelope, false, isUnbundledDocument);
+
+        // An IDPC bundle is uploaded whole: no unbundling trigger or other command is sent.
+        assertEquals("IDPC", jsonObjectArgumentCaptor.getAllValues().get(0).getString("sectionCode"));
+        verifyNoMoreInteractions(sender);
     }
 
     @Test
@@ -374,7 +379,7 @@ class MaterialEventProcessorTest {
                 .withProsecutorDefendantId(randomUUID().toString())
                 .withDefendantId(randomUUID())
                 .withReceivedDateTime(now())
-                .withSectionCode("IPDC");
+                .withSectionCode("IDPC");
 
         if (fileCloudLocation != null) {
             builder.withDocumentTypeId("5a945033-f9dd-43d2-9e9e-3042349940da");
