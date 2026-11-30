@@ -4,6 +4,7 @@ import static java.util.Objects.nonNull;
 import static java.util.Optional.ofNullable;
 import static java.util.UUID.fromString;
 import static java.util.UUID.randomUUID;
+import static org.apache.commons.lang3.StringUtils.isNotBlank;
 import static uk.gov.justice.core.courts.ContactNumber.contactNumber;
 import static uk.gov.justice.core.courts.CourtReferral.courtReferral;
 import static uk.gov.justice.core.courts.InitiateCourtProceedings.initiateCourtProceedings;
@@ -161,11 +162,12 @@ public class MigratedCaseToProsecutionCaseConverter implements Converter<Migrate
     }
 
     private ContactNumber buildContact(String informantEmailAddress, String contactEmailAddress) {
-        return ofNullable(informantEmailAddress)
+        final ContactNumber contact = ofNullable(informantEmailAddress)
                 .map(email -> contactNumber().withPrimaryEmail(email).build())
                 .orElse(ofNullable(contactEmailAddress)
                         .map(email -> contactNumber().withPrimaryEmail(email).build())
                         .orElse(null));
+        return contact != null && isNotBlank(contact.getPrimaryEmail()) ? contact : null;
     }
 
     private List<Marker> buildCaseMarkers(final MigratedCaseFileReceived migratedCaseFileReceived) {

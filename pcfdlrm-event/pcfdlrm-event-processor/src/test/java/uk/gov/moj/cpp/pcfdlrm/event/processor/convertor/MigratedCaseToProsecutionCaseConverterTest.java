@@ -32,6 +32,8 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -330,6 +332,29 @@ public class MigratedCaseToProsecutionCaseConverterTest {
         final var migratedCaseDetails = CaseReceivedHelper.getMigratedCaseDetails(caseID);
         final ReceiveMigratedCaseFile receiveMigratedCaseFile = new ReceiveMigratedCaseFile(DLRM_MIGRATION, materials, migratedCaseDetails, randomUUID());
         final ReferenceDataVO referenceDataVO = CaseReceivedHelper.buildReferenceDataWithNullContactInfo(courtId);
+
+        MigratedHearingWithReferenceData hearingWithReferenceData = new MigratedHearingWithReferenceData();
+        hearingWithReferenceData.setMigratedDefendantWithOffences(new ArrayList<>());
+
+        final MigratedCaseFileReceived migratedCaseFileReceived = migratedCaseFileReceived()
+                .withMigratedCaseSubmission(receiveMigratedCaseFile)
+                .withReferenceDataVO(referenceDataVO)
+                .withMigratedHearingWithReferenceData(singletonList(hearingWithReferenceData))
+                .build();
+
+        final InitiateCourtProceedings convertedCourtProceedings = migratedCaseToProsecutionCaseConverter.convert(migratedCaseFileReceived);
+        final ProsecutionCase convertedProsecutionCase = convertedCourtProceedings.getInitiateCourtProceedings().getProsecutionCases().get(0);
+
+        assertThat(convertedProsecutionCase.getProsecutionCaseIdentifier().getContact(), equalTo(null));
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"'',''", "' ',NULL", "NULL,''", "'',contact@example.com"}, nullValues = "NULL")
+    void shouldReturnNullContactWhenProsecutorEmailIsBlank(final String informantEmailAddress, final String contactEmailAddress) {
+        final var materials = CaseReceivedHelper.getMaterials(caseID);
+        final var migratedCaseDetails = CaseReceivedHelper.getMigratedCaseDetails(caseID);
+        final ReceiveMigratedCaseFile receiveMigratedCaseFile = new ReceiveMigratedCaseFile(DLRM_MIGRATION, materials, migratedCaseDetails, randomUUID());
+        final ReferenceDataVO referenceDataVO = CaseReceivedHelper.buildReferenceDataWithContactInfo(courtId, informantEmailAddress, contactEmailAddress);
 
         MigratedHearingWithReferenceData hearingWithReferenceData = new MigratedHearingWithReferenceData();
         hearingWithReferenceData.setMigratedDefendantWithOffences(new ArrayList<>());

@@ -521,6 +521,10 @@ public class CaseReceivedHelper {
     }
 
     public static ReferenceDataVO buildReferenceDataWithNullContactInfo(final String courtId) {
+        return buildReferenceDataWithContactInfo(courtId, null, null);
+    }
+
+    public static ReferenceDataVO buildReferenceDataWithContactInfo(final String courtId, final String informantEmailAddress, final String contactEmailAddress) {
         OrganisationUnitReferenceData organisationUnitReferenceData = organisationUnitReferenceData().withId(courtId).withOucodeL3Name("thecourt").build();
         final ReferenceDataVO referenceDataVO = new ReferenceDataVO();
         referenceDataVO.setOffenceReferenceData(buildOffenceReferenceData("Either Way"));
@@ -542,8 +546,8 @@ public class CaseReceivedHelper {
                         .build())
                 .withId(randomUUID())
                 .withShortName("TFL")
-                .withInformantEmailAddress(null)
-                .withContactEmailAddress(null)
+                .withInformantEmailAddress(informantEmailAddress)
+                .withContactEmailAddress(contactEmailAddress)
                 .build());
         referenceDataVO.setCaseMarkers(singletonList(caseMarker().withMarkerTypeCode("ML").withMarkerTypeDescription("Test Case Marker Description").withMarkerTypeId(randomUUID()).build()));
         referenceDataVO.setReceivingCourtOrganisationUnit(organisationUnitReferenceData);
