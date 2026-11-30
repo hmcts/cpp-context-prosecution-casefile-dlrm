@@ -20,6 +20,7 @@ import static uk.gov.moj.cpp.pcfdlrm.helper.FileUtil.getStringFromResource;
 import static uk.gov.moj.cpp.pcfdlrm.helper.WiremockTestHelper.createCommonMockEndpoints;
 import static uk.gov.moj.cpp.pcfdlrm.stub.ProgressionStub.stubForAddCourtDocument;
 import static uk.gov.moj.cpp.pcfdlrm.stub.ReferenceDataStub.stubGetDocumentsTypeAccess;
+import static uk.gov.moj.cpp.pcfdlrm.stub.ReferenceDataStub.stubProsecutorWithBlankInformantEmail;
 
 import uk.gov.justice.services.messaging.JsonEnvelope;
 import uk.gov.justice.services.messaging.JsonObjects;
@@ -284,6 +285,29 @@ class ReceiveMigratedCaseFileIT {
         final String payload = futureDefendantDateOfBirth ? withDefendantDateOfBirth(staticPayLoad, LocalDate.now().plusYears(1)) : staticPayLoad;
         receiveMigratedCaseFileHelper.receiveMigratedCaseFile(payload);
         receiveMigratedCaseFileHelper.verifyCourtProceedingsForCaseCreationHasBeenInitiated(caseUrn, expectedFixture);
+    }
+
+    // Reference data can return "" for informantEmailAddress; progression rejects contact.primaryEmail "",
+    // so no prosecutor contact must be sent.
+    @Test
+    void receiveMigratedCaseFileWithBlankProsecutorEmailSendsNoProsecutorContact() {
+        final String prosecutingAuthority = "BLANKEMAIL";
+        stubProsecutorWithBlankInformantEmail(prosecutingAuthority);
+
+        final String submissionId = UUID.randomUUID().toString();
+        final String caseId = UUID.randomUUID().toString();
+        final String caseUrn = RandomStringUtils.secure().nextAlphanumeric(10);
+        final String prosecutorField = "\"prosecutingAuthority\": \"" + prosecutingAuthority + "\"";
+        final String staticPayLoad = getStringFromResource("command-json/pcfdlrm.command.receive-migrated-case-file-xhibit-no-material.json")
+                .replace("SUBMISSION_ID", submissionId)
+                .replace("CASE_ID", caseId)
+                .replace("CASE_URN", caseUrn)
+                .replace("HEARING_DATE", LocalDate.now().plusDays(1).toString())
+                .replace("\"prosecutingAuthority\": \"prosAut\"", prosecutorField);
+        assertThat(staticPayLoad, containsString(prosecutorField));
+
+        receiveMigratedCaseFileHelper.receiveMigratedCaseFile(staticPayLoad);
+        receiveMigratedCaseFileHelper.verifyCourtProceedingsInitiatedWithoutProsecutorContact(caseUrn, "TFL");
     }
 
     private static String withDefendantDateOfBirth(final String payload, final LocalDate dateOfBirth) {

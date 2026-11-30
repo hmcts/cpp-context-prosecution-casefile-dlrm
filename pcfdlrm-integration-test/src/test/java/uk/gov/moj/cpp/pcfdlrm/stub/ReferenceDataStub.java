@@ -328,6 +328,17 @@ public class ReferenceDataStub extends StubUtil {
                         .withHeader("Content-Type", REFERENCE_DATA_ACTION_PROSECUTORS_MEDIA_TYPE)
                         .withBody(resourceToString("stub-data/referencedata.get-non-sjp-prosecutor.json"))));
     }
+    public static void stubProsecutorWithBlankInformantEmail(final String oucode) {
+        stubFor(get(urlPathEqualTo(REFERENCE_DATA_ACTION_PROSECUTORS_QUERY_URL))
+                .withHeader("Accept", equalTo(REFERENCE_DATA_ACTION_PROSECUTORS_MEDIA_TYPE))
+                .withQueryParam("oucode", equalTo(oucode))
+                .atPriority(1)
+                .willReturn(aResponse().withStatus(SC_OK)
+                        .withHeader("CPPID", UUID.randomUUID().toString())
+                        .withHeader("Content-Type", REFERENCE_DATA_ACTION_PROSECUTORS_MEDIA_TYPE)
+                        .withBody(resourceToString("stub-data/referencedata.get-prosecutor-blank-informant-email.json"))));
+    }
+
     public static void stubProsecutorsReturns404() {
         stubFor(get(urlPathEqualTo(REFERENCE_DATA_ACTION_PROSECUTORS_QUERY_URL))
                 .willReturn(aResponse().withStatus(SC_NOT_FOUND)));

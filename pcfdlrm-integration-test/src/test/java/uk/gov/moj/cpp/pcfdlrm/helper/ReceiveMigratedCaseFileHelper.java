@@ -4,6 +4,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.findAll;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
+import static com.jayway.jsonpath.matchers.JsonPathMatchers.hasJsonPath;
+import static com.jayway.jsonpath.matchers.JsonPathMatchers.hasNoJsonPath;
 import static com.jayway.jsonpath.matchers.JsonPathMatchers.withJsonPath;
 import static java.util.UUID.randomUUID;
 import static uk.gov.justice.services.messaging.JsonObjects.createArrayBuilder;
@@ -270,6 +272,20 @@ public class ReceiveMigratedCaseFileHelper extends AbstractTestHelper {
 
         assertThat(requestBody, containsString(offenceId));
         assertThat(requestBody, not(containsString("custodyTimeLimit")));
+    }
+
+    public void verifyCourtProceedingsInitiatedWithoutProsecutorContact(final String caseUrn, final String prosecutionAuthorityCode) {
+
+        await()
+                .atMost(30, TimeUnit.SECONDS)
+                .untilAsserted(() ->
+                        assertThat(findAll(postRequestedFor(urlMatching("/progression-service/command/api/rest/progression/initiatecourtproceedings"))
+                                .withRequestBody(containing(caseUrn))).size(), is(1)));
+
+        final String requestBody = getLastLoggedRequest(caseUrn);
+
+        assertThat(requestBody, hasJsonPath("initiateCourtProceedings.prosecutionCases[0].prosecutionCaseIdentifier.prosecutionAuthorityCode", is(prosecutionAuthorityCode)));
+        assertThat(requestBody, hasNoJsonPath("initiateCourtProceedings.prosecutionCases[0].prosecutionCaseIdentifier.contact"));
     }
 
     public static String getLastLoggedRequest(final String caseUrn) {
