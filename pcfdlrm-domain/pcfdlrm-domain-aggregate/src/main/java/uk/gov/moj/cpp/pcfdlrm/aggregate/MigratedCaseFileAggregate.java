@@ -12,12 +12,20 @@ import static uk.gov.moj.cpp.pcfdlrm.ProsecutionCaseFileHelper.buildMigratedHear
 import static uk.gov.moj.cpp.pcfdlrm.ProsecutionCaseFileHelper.validateDefendantErrors;
 import static uk.gov.moj.cpp.pcfdlrm.event.MigratedCaseValidatedCreationPending.migratedCaseValidatedCreationPending;
 import static uk.gov.moj.cpp.pcfdlrm.event.MigratedCaseValidatedWithWarnings.migratedCaseValidatedWithWarnings;
+import static uk.gov.moj.cpp.pcfdlrm.validation.CaseType.CHARGE;
+import static uk.gov.moj.cpp.pcfdlrm.validation.ProblemCode.ALLOCATION_DECISION_DATE_INVALID;
+import static uk.gov.moj.cpp.pcfdlrm.validation.ProblemCode.ALLOCATION_DECISION_INVALID;
+import static uk.gov.moj.cpp.pcfdlrm.validation.ProblemCode.ARREST_DATE_IN_FUTURE;
+import static uk.gov.moj.cpp.pcfdlrm.validation.ProblemCode.CHARGE_DATE_IN_FUTURE;
 import static uk.gov.moj.cpp.pcfdlrm.validation.ProblemCode.COURT_LOCATION_OUCODE_INVALID;
 import static uk.gov.moj.cpp.pcfdlrm.validation.ProblemCode.COURT_RECORD_SHEET_COUNT_EXCEEDS_DEFENDANT_COUNT;
+import static uk.gov.moj.cpp.pcfdlrm.validation.ProblemCode.DEFENDANT_CUSTODY_STATUS_INVALID;
 import static uk.gov.moj.cpp.pcfdlrm.validation.ProblemCode.INVALID_FILE_TYPE_FOR_XHIBIT;
 import static uk.gov.moj.cpp.pcfdlrm.validation.ProblemCode.INVALID_FILE_TYPE_FOR_XHIBIT_MIGRATION;
 import static uk.gov.moj.cpp.pcfdlrm.validation.ProblemCode.NO_MATCHING_DEFENDANTS_FOR_HEARING;
 import static uk.gov.moj.cpp.pcfdlrm.validation.ProblemCode.OFFENCE_CODE_IS_INVALID;
+import static uk.gov.moj.cpp.pcfdlrm.validation.ProblemCode.OFFENCE_COMMITTED_DATE_IN_FUTURE;
+import static uk.gov.moj.cpp.pcfdlrm.validation.ProblemCode.OFFENCE_COMMITTED_END_DATE_INVALID;
 import static uk.gov.moj.cpp.pcfdlrm.validation.ProblemCode.PLEA_DATE_ABSENT;
 import static uk.gov.moj.cpp.pcfdlrm.validation.ProblemCode.PLEA_DATE_CANNOT_BE_FUTURE_DATE;
 import static uk.gov.moj.cpp.pcfdlrm.validation.ProblemCode.PROSECUTOR_OUCODE_NOT_RECOGNISED;
@@ -27,6 +35,7 @@ import static uk.gov.moj.cpp.pcfdlrm.validation.ProblemCode.VERDICT_DATE_CANNOT_
 import static uk.gov.moj.cpp.pcfdlrm.validation.ValidationRuleExecutor.validate;
 import static uk.gov.moj.cpp.pcfdlrm.validation.provider.CcProsecutionValidationRuleProvider.getCaseValidationRules;
 import static uk.gov.moj.cpp.pcfdlrm.validation.provider.CcProsecutionValidationRuleProvider.getMigratedHearingValidationRules;
+import static uk.gov.moj.cpp.pcfdlrm.validation.rules.defendant.offence.ChargeDateValidationRule.CHARGE_DATE_NOT_PROVIDED;
 import static uk.gov.moj.cpp.prosecution.casefile.dlrm.json.schemas.DocumentCategoryLevel.CASE_LEVEL;
 import static uk.gov.moj.cpp.prosecution.casefile.dlrm.json.schemas.DocumentCategoryLevel.DEFENDANT_LEVEL;
 import static uk.gov.moj.cps.prosecution.casefile.dlrm.domain.event.MaterialAdded.materialAdded;
@@ -84,13 +93,13 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import org.apache.commons.lang3.tuple.ImmutablePair;
@@ -100,6 +109,7 @@ public class MigratedCaseFileAggregate implements Aggregate {
     @Serial
     private static final long serialVersionUID = -6786924305887766569L;
     private static final String XHIBIT = "XHIBIT";
+    private static final String LIBRA = "LIBRA";
     private static final String MIGRATED_CASE_NOT_FOUND_IN_AUTOMATION = "Migrated case not found in Automation";
     public static final String NO_MATCHING_DEFENDANTS_WITH_HEARINGS_FOUND_FOR_HEARING = "No matching defendants with hearings found for the hearing";
     public static final String OFFENCE_VALIDATION = "Offence validation";
@@ -107,13 +117,20 @@ public class MigratedCaseFileAggregate implements Aggregate {
     public static final String INVALID_OFFENCE_CODE = "Invalid offence code";
     public static final String MISSING_OR_INVALID_PLEA_DATE = "Missing or Invalid plea date";
     public static final String MISSING_OR_INVALID_VERDICT_DATE = "Missing or Invalid verdict date";
+    public static final String MISSING_OR_INVALID_CUSTODY_STATUS = "Missing or Invalid custody status";
+    public static final String MISSING_CHARGE_DATE = "Missing charge date";
+    public static final String MISSING_OR_INVALID_ARREST_DATE = "Missing or invalid arrest date";
+    public static final String INVALID_OFFENCE_COMMITTED_DATE = "Invalid offence committed date";
+    public static final String MISSING_OR_INVALID_OFFENCE_COMMITTED_END_DATE = "Missing or invalid offence committed end date";
+    public static final String INVALID_ALLOCATION_DECISION = "Invalid allocation decision";
+    public static final String MISSING_OR_INVALID_ALLOCATION_DECISION_DATE = "Missing or invalid allocation decision date";
     public static final String COURT_RECORD_SHEET_NOT_PDF = "Court Record Sheet must be a PDF file";
     public static final String COURT_RECORD_SHEET_FILE_TYPE_INVALID = "Court Record Sheet file type is not valid for XHIBIT migration";
     public static final String COURT_RECORD_SHEET_COUNT_EXCEEDS_DEFENDANTS = "Number of Court Record Sheets exceeds number of defendants";
+    private static final ZoneId LONDON = ZoneId.of("Europe/London");
+    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss");
     private final List<String> offenceProblems = List.of(ProblemCode.INVALID_PLEA.name(),ProblemCode.PLEA_DATE_ABSENT.name(),ProblemCode.PLEA_DATE_CANNOT_BE_FUTURE_DATE.name(),ProblemCode.CONVICTION_DATE_ABSENT.name(),
             ProblemCode.INVALID_VERDICT.name(), VERDICT_DATE_ABSENT.name());
-
-    private UUID submissionId;
 
     private ReceiveMigratedCaseFile receiveMigratedCaseFile;
 
@@ -125,21 +142,15 @@ public class MigratedCaseFileAggregate implements Aggregate {
 
     private MigratedCaseValidatedCreationPending migratedCaseValidatedCreationPending;
 
-    private MigratedCaseFileProcessed migratedCaseFileProcessed;
-
 
     @Override
     public Object apply(final Object event) {
         return match(event).with(
-                when(MigratedCaseFileReceived.class).apply(e -> {
-                    this.submissionId = e.getReceiveMigratedCaseFile().getSubmissionId();
-                    this.receiveMigratedCaseFile = e.getReceiveMigratedCaseFile();
-                }),
+                when(MigratedCaseFileReceived.class).apply(e -> this.receiveMigratedCaseFile = e.getReceiveMigratedCaseFile()),
                 when(MaterialAdded.class).apply(materialsAdded::add),
                 when(MigratedCaseValidatedCreationPending.class).apply(this::accept),
                 when(MaterialAddedPendingProcess.class).apply(e -> this.materialsAddedPostProcessing.put(e.getMaterialId(), e.getCourtDocument())),
                 when(MaterialReadyForCourtDocument.class).apply(e -> this.materialsReadyForCourtDocument.put(e.getMaterialId(), e.getCourtDocument())),
-                when(MigratedCaseFileProcessed.class).apply(this::acceptMigratedcaseFleProcessed),
                 otherwiseDoNothing()
         );
     }
@@ -216,7 +227,7 @@ public class MigratedCaseFileAggregate implements Aggregate {
 
         final List<Problem> caseProblems = validate(
                 receivedProsecutionWithReferenceData,
-                referenceDataQueryService, getCaseValidationRules(receivedInitiationCode));
+                referenceDataQueryService, getCaseValidationRules(receivedInitiationCode, sourceSystemName));
 
         if (isNotEmpty(caseProblems) && isXhibit(receiveMigratedCaseFile)) {
 
@@ -243,24 +254,26 @@ public class MigratedCaseFileAggregate implements Aggregate {
 
                 return apply(builder.build());
             }
+        }
 
-            if (hasInvalidProsecutingAuthority(caseProblems)) {
-                builder.add(MigratedCaseFileProcessed.migratedCaseFileProcessed()
-                        .withDescription("Invalid Prosecuting Authority")
-                        .withCaseId(migratedCaseDetails.getCaseDetails().getCaseId())
-                        .withSubmissionId(receiveMigratedCaseFile.getSubmissionId())
-                        .withProcessingIsSuccessful(false)
-                        .withCaseUrn(migratedCaseDetails.getCaseDetails().getProsecutorCaseReference())
-                        .build());
+        // No isXhibit guard here (DD-43499): an unrecognised prosecuting authority rejects LIBRA cases too.
+        if (hasInvalidProsecutingAuthority(caseProblems)) {
+            builder.add(MigratedCaseFileProcessed.migratedCaseFileProcessed()
+                    .withDescription("Invalid Prosecuting Authority")
+                    .withCaseId(migratedCaseDetails.getCaseDetails().getCaseId())
+                    .withSubmissionId(receiveMigratedCaseFile.getSubmissionId())
+                    .withProcessingIsSuccessful(false)
+                    .withCaseUrn(migratedCaseDetails.getCaseDetails().getProsecutorCaseReference())
+                    .build());
 
-                return apply(builder.build());
-            }
+            return apply(builder.build());
         }
 
         final HearingValidationResult hearingValidationResult = validateHearings(receiveMigratedCaseFile, referenceDataQueryService, migratedHearingRefDataEnrichers, migratedCaseDetails, migratedHearingWithReferenceDataList);
         final List<Problem> hearingsProblems = hearingValidationResult.problems();
 
-        if (hasNoMatchingDefendantsForXhibitHearing(hearingsProblems, receiveMigratedCaseFile)) {
+        // No isXhibit guard here (DD-43500): a hearing with no matching defendants rejects LIBRA cases too.
+        if (hasNoMatchingDefendantsForHearing(hearingsProblems)) {
             builder.add(MigratedCaseFileProcessed.migratedCaseFileProcessed()
                     .withDescription(NO_MATCHING_DEFENDANTS_WITH_HEARINGS_FOUND_FOR_HEARING)
                     .withCaseId(migratedCaseDetails.getCaseDetails().getCaseId())
@@ -275,11 +288,22 @@ public class MigratedCaseFileAggregate implements Aggregate {
                 prosecutionChannel, defendantsWithReferenceData,
                 referenceDataQueryService, builder, false, sourceSystemName);
 
-        if (hasOffenceProblems(receiveMigratedCaseFile, migratedDefendantWithProblem, builder, migratedCaseDetails)) {
+        if (hasOffenceProblems(receiveMigratedCaseFile, migratedDefendantWithProblem, receivedInitiationCode, builder, migratedCaseDetails)) {
             return apply(builder.build());
         }
 
-        if (isNotEmpty(caseProblems) && isXhibit(receiveMigratedCaseFile)) {
+        if (hasLibraCustodyStatusProblem(receiveMigratedCaseFile, migratedDefendantWithProblem)) {
+            builder.add(MigratedCaseFileProcessed.migratedCaseFileProcessed()
+                    .withDescription(MISSING_OR_INVALID_CUSTODY_STATUS)
+                    .withCaseId(migratedCaseDetails.getCaseDetails().getCaseId())
+                    .withSubmissionId(receiveMigratedCaseFile.getSubmissionId())
+                    .withProcessingIsSuccessful(false)
+                    .withCaseUrn(migratedCaseDetails.getCaseDetails().getProsecutorCaseReference())
+                    .build());
+            return apply(builder.build());
+        }
+
+        if (isNotEmpty(caseProblems)) {
             final List<MigratedCaseValidatedWithWarnings> caseValidationWarningsList = caseProblems.stream()
                     .filter(problem -> problem.getCode().equalsIgnoreCase(ProblemCode.CASE_MARKER_IS_INVALID.name()))
                     .map(problem -> migratedCaseValidatedWithWarnings()
@@ -308,9 +332,10 @@ public class MigratedCaseFileAggregate implements Aggregate {
 
         defendantValidationWarningsList.forEach(builder::add);
 
-        generateXhibitHearingWarnings(receiveMigratedCaseFile, hearingsProblems, builder, migratedCaseDetails);
+        generateHearingWarnings(hearingsProblems, builder, migratedCaseDetails);
 
-        if (hasXhibitDefendantProblems(migratedDefendantWithProblem, receiveMigratedCaseFile)) {
+        // No isXhibit guard here (DD-43502): LIBRA offence problems become warnings too.
+        if (hasDefendantProblems(migratedDefendantWithProblem)) {
 
             final List<MigratedCaseValidatedWithWarnings> migratedCaseValidatedWithWarningsList = generateOffenceWarnings(
                     migratedCaseDetails.getCaseDetails().getCaseId(),
@@ -364,15 +389,13 @@ public class MigratedCaseFileAggregate implements Aggregate {
                                     .withMigratedHearingWithReferenceData(migratedHearingWithReferenceDataList)
                                     .build());
                         },
-                        () -> {
-                            if (isXhibit(finalReceiveMigratedCaseFile)) {
-                                builder.add(MigratedCaseFileReceived.migratedCaseFileReceived()
-                                        .withMigratedCaseSubmission(finalReceiveMigratedCaseFile)
-                                        .withReferenceDataVO(receivedProsecutionWithReferenceData.getReferenceDataVO())
-                                        .withMigratedHearingWithReferenceData(migratedHearingWithReferenceDataList)
-                                        .build());
-                            }
-                        }
+                        // No isXhibit guard here (AC9a/AC-T3-1, DD-43130): a non-XHIBIT case with no
+                        // materials must still emit MigratedCaseFileReceived, not silently produce nothing.
+                        () -> builder.add(MigratedCaseFileReceived.migratedCaseFileReceived()
+                                .withMigratedCaseSubmission(finalReceiveMigratedCaseFile)
+                                .withReferenceDataVO(receivedProsecutionWithReferenceData.getReferenceDataVO())
+                                .withMigratedHearingWithReferenceData(migratedHearingWithReferenceDataList)
+                                .build())
                 );
 
         return apply(builder.build());
@@ -404,9 +427,6 @@ public class MigratedCaseFileAggregate implements Aggregate {
         return new HearingValidationResult(migratedCaseDetails.getHearings(), List.of());
     }
 
-    private static final ZoneId LONDON = ZoneId.of("Europe/London");
-    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss");
-
     private static boolean isFixedHearing(final MigratedHearing hearing) {
         return hearing.getWeekCommencingDate() == null
                 && isNotBlank(hearing.getDateOfHearing());
@@ -419,8 +439,9 @@ public class MigratedCaseFileAggregate implements Aggregate {
                 .format(TIME_FORMAT);
     }
 
-    private void generateXhibitHearingWarnings(final ReceiveMigratedCaseFile receiveMigratedCaseFile, final List<Problem> hearingsProblems, final Stream.Builder<Object> builder, final MigratedCaseDetails migratedCaseDetails) {
-        if (isNotEmpty(hearingsProblems) && isXhibit(receiveMigratedCaseFile)) {
+    // No isXhibit guard here (DD-43500): LIBRA hearing problems become warnings too.
+    private void generateHearingWarnings(final List<Problem> hearingsProblems, final Stream.Builder<Object> builder, final MigratedCaseDetails migratedCaseDetails) {
+        if (isNotEmpty(hearingsProblems)) {
             final List<MigratedCaseValidatedWithWarnings> migratedCaseValidatedWithWarningsList = generateHearingsWarnings(
                     migratedCaseDetails.getCaseDetails().getCaseId(),
                     migratedCaseDetails.getCaseDetails().getProsecutorCaseReference(),
@@ -429,46 +450,64 @@ public class MigratedCaseFileAggregate implements Aggregate {
         }
     }
 
-    private boolean hasOffenceProblems(final ReceiveMigratedCaseFile receiveMigratedCaseFile, final MigratedDefendantWithProblem migratedDefendantWithProblem, final Stream.Builder<Object> builder, final MigratedCaseDetails migratedCaseDetails) {
-        if(isXhibit(receiveMigratedCaseFile)) {
-
-            if (hasInvalidOffenceCode(migratedDefendantWithProblem)) {
-                builder.add(MigratedCaseFileProcessed.migratedCaseFileProcessed()
-                        .withDescription(INVALID_OFFENCE_CODE)
-                        .withCaseId(migratedCaseDetails.getCaseDetails().getCaseId())
-                        .withSubmissionId(receiveMigratedCaseFile.getSubmissionId())
-                        .withProcessingIsSuccessful(false)
-                        .withCaseUrn(migratedCaseDetails.getCaseDetails().getProsecutorCaseReference())
-                        .build());
-
-                return true;
-            }
-
-            if(hasInvalidPleaDate(migratedDefendantWithProblem)) {
-                builder.add(MigratedCaseFileProcessed.migratedCaseFileProcessed()
-                        .withDescription(MISSING_OR_INVALID_PLEA_DATE)
-                        .withCaseId(migratedCaseDetails.getCaseDetails().getCaseId())
-                        .withSubmissionId(receiveMigratedCaseFile.getSubmissionId())
-                        .withProcessingIsSuccessful(false)
-                        .withCaseUrn(migratedCaseDetails.getCaseDetails().getProsecutorCaseReference())
-                        .build());
-
-                return true;
-            }
-
-            if(hasInvalidVerdictDate(migratedDefendantWithProblem)) {
-                builder.add(MigratedCaseFileProcessed.migratedCaseFileProcessed()
-                        .withDescription(MISSING_OR_INVALID_VERDICT_DATE)
-                        .withCaseId(migratedCaseDetails.getCaseDetails().getCaseId())
-                        .withSubmissionId(receiveMigratedCaseFile.getSubmissionId())
-                        .withProcessingIsSuccessful(false)
-                        .withCaseUrn(migratedCaseDetails.getCaseDetails().getProsecutorCaseReference())
-                        .build());
-
-                return true;
-            }
+    // No isXhibit guard here (DD-43502): offence code, plea date and verdict date reject LIBRA cases too.
+    private boolean hasOffenceProblems(final ReceiveMigratedCaseFile receiveMigratedCaseFile, final MigratedDefendantWithProblem migratedDefendantWithProblem, final String initiationCode, final Stream.Builder<Object> builder, final MigratedCaseDetails migratedCaseDetails) {
+        final Optional<String> rejection;
+        if (hasInvalidOffenceCode(migratedDefendantWithProblem)) {
+            rejection = Optional.of(INVALID_OFFENCE_CODE);
+        } else if (hasInvalidPleaDate(migratedDefendantWithProblem)) {
+            rejection = Optional.of(MISSING_OR_INVALID_PLEA_DATE);
+        } else if (hasInvalidVerdictDate(migratedDefendantWithProblem)) {
+            rejection = Optional.of(MISSING_OR_INVALID_VERDICT_DATE);
+        } else if (isLibra(receiveMigratedCaseFile)) {
+            rejection = getLibraOffenceRejection(migratedDefendantWithProblem, initiationCode);
+        } else {
+            rejection = Optional.empty();
         }
-        return false;
+
+        rejection.ifPresent(description -> builder.add(MigratedCaseFileProcessed.migratedCaseFileProcessed()
+                .withDescription(description)
+                .withCaseId(migratedCaseDetails.getCaseDetails().getCaseId())
+                .withSubmissionId(receiveMigratedCaseFile.getSubmissionId())
+                .withProcessingIsSuccessful(false)
+                .withCaseUrn(migratedCaseDetails.getCaseDetails().getProsecutorCaseReference())
+                .build()));
+
+        return rejection.isPresent();
+    }
+
+    // DD-43502: the charge / arrest date rules report a missing date under their _IN_FUTURE codes; the
+    // problem value tells missing from future. XHIBIT keeps these as warnings.
+    // Charge date: only a missing one rejects. Arrest date: missing or future rejects, Charge cases only.
+    private Optional<String> getLibraOffenceRejection(final MigratedDefendantWithProblem migratedDefendantWithProblem, final String initiationCode) {
+        if (hasProblemValue(migratedDefendantWithProblem, CHARGE_DATE_IN_FUTURE, value -> CHARGE_DATE_NOT_PROVIDED.equals(value.getValue()))) {
+            return Optional.of(MISSING_CHARGE_DATE);
+        }
+        // LIBRA carries initiationCode at case level only, so the case code decides "Charge".
+        if (CHARGE.getCode().equals(initiationCode) && hasProblemValue(migratedDefendantWithProblem, ARREST_DATE_IN_FUTURE, value -> true)) {
+            return Optional.of(MISSING_OR_INVALID_ARREST_DATE);
+        }
+        if (hasProblemValue(migratedDefendantWithProblem, OFFENCE_COMMITTED_DATE_IN_FUTURE, value -> true)) {
+            return Optional.of(INVALID_OFFENCE_COMMITTED_DATE);
+        }
+        if (hasProblemValue(migratedDefendantWithProblem, OFFENCE_COMMITTED_END_DATE_INVALID, value -> true)) {
+            return Optional.of(MISSING_OR_INVALID_OFFENCE_COMMITTED_END_DATE);
+        }
+        if (hasProblemValue(migratedDefendantWithProblem, ALLOCATION_DECISION_INVALID, value -> true)) {
+            return Optional.of(INVALID_ALLOCATION_DECISION);
+        }
+        if (hasProblemValue(migratedDefendantWithProblem, ALLOCATION_DECISION_DATE_INVALID, value -> true)) {
+            return Optional.of(MISSING_OR_INVALID_ALLOCATION_DECISION_DATE);
+        }
+        return Optional.empty();
+    }
+
+    private boolean hasProblemValue(final MigratedDefendantWithProblem migratedDefendantWithProblem, final ProblemCode problemCode, final Predicate<ProblemValue> valueMatches) {
+        return migratedDefendantWithProblem.getDefendantProblems().stream()
+                .flatMap(defendantProblem -> defendantProblem.getProblems().stream())
+                .filter(problem -> problem.getCode().equals(problemCode.name()))
+                .flatMap(problem -> problem.getValues().stream())
+                .anyMatch(valueMatches);
     }
 
 
@@ -522,8 +561,19 @@ public class MigratedCaseFileAggregate implements Aggregate {
         return !errors.isEmpty();
     }
 
+    private boolean hasLibraCustodyStatusProblem(final ReceiveMigratedCaseFile receiveMigratedCaseFile, final MigratedDefendantWithProblem migratedDefendantWithProblem) {
+        return isLibra(receiveMigratedCaseFile)
+                && migratedDefendantWithProblem.getDefendantProblems().stream()
+                .flatMap(e -> e.getProblems().stream())
+                .anyMatch(e -> e.getCode().equals(DEFENDANT_CUSTODY_STATUS_INVALID.name()));
+    }
+
+    private boolean isLibra(final ReceiveMigratedCaseFile receiveMigratedCaseFile) {
+        return LIBRA.equals(receiveMigratedCaseFile.getMigratedCaseDetails().getMigrationSourceSystem().getMigrationSourceSystemName());
+    }
+
     private boolean isXhibit(final ReceiveMigratedCaseFile receiveMigratedCaseFile) {
-        return receiveMigratedCaseFile.getMigratedCaseDetails().getMigrationSourceSystem().getMigrationSourceSystemName().equals(XHIBIT);
+        return XHIBIT.equals(receiveMigratedCaseFile.getMigratedCaseDetails().getMigrationSourceSystem().getMigrationSourceSystemName());
     }
 
     private boolean hasInvalidOuCode(final List<Problem> caseProblems) {
@@ -550,16 +600,12 @@ public class MigratedCaseFileAggregate implements Aggregate {
         return materialsProblems.stream().anyMatch(e -> e.getCode().equals(COURT_RECORD_SHEET_COUNT_EXCEEDS_DEFENDANT_COUNT.name()));
     }
 
-    private boolean hasNoMatchingDefendantsForXhibitHearing(final List<Problem> hearingsProblems, final ReceiveMigratedCaseFile receiveMigratedCaseFile) {
-        return hasNoMatchingDefendantsForHearing(hearingsProblems) && isXhibit(receiveMigratedCaseFile);
-    }
-
     private boolean hasNoMatchingDefendantsForHearing(final List<Problem> problems) {
         return problems.stream().anyMatch(p -> p.getCode().equals(NO_MATCHING_DEFENDANTS_FOR_HEARING.name()));
     }
 
-    private boolean hasXhibitDefendantProblems(final MigratedDefendantWithProblem migratedDefendantWithProblem, final ReceiveMigratedCaseFile receiveMigratedCaseFile) {
-        return isNotEmpty(migratedDefendantWithProblem.getDefendantProblems()) && isXhibit(receiveMigratedCaseFile);
+    private boolean hasDefendantProblems(final MigratedDefendantWithProblem migratedDefendantWithProblem) {
+        return isNotEmpty(migratedDefendantWithProblem.getDefendantProblems());
     }
 
     public Stream<Object> materialAddedPostProcessing(final CourtDocument courtDocument, final UUID materialId) {
@@ -578,14 +624,6 @@ public class MigratedCaseFileAggregate implements Aggregate {
                     .build());
         }
         return apply(builder.build());
-    }
-
-    public UUID getSubmissionId() {
-        return submissionId;
-    }
-
-    public ReceiveMigratedCaseFile getReceiveMigratedCaseFile() {
-        return receiveMigratedCaseFile;
     }
 
     @SuppressWarnings("squid:S00107")
@@ -678,14 +716,6 @@ public class MigratedCaseFileAggregate implements Aggregate {
         migratedCaseValidatedCreationPending = e;
     }
 
-    private void acceptMigratedcaseFleProcessed(MigratedCaseFileProcessed e) {
-        migratedCaseFileProcessed = e;
-    }
-
-    public Map<UUID, CourtDocument> getMaterailsReadyForCourtDocuments() {
-        return Collections.unmodifiableMap(this.materialsReadyForCourtDocument);
-    }
-
     @SuppressWarnings("squid:S00107")
     private Object validateMaterialWithDocumentDetails(final UUID caseId, final String prosecutingAuthority, final String prosecutorDefendantId,
                                                        final Material material, final ReferenceDataQueryService referenceDataQueryService,
@@ -739,15 +769,4 @@ public class MigratedCaseFileAggregate implements Aggregate {
         }
     }
 
-    Map<UUID, CourtDocument> getMaterialsAddedPostProcessing() {
-        return materialsAddedPostProcessing;
-    }
-
-    MigratedCaseFileProcessed getMigratedCaseFileProcessed() {
-        return migratedCaseFileProcessed;
-    }
-
-    public MigratedCaseValidatedCreationPending getMigratedCaseValidatedCreationPending() {
-        return migratedCaseValidatedCreationPending;
-    }
 }

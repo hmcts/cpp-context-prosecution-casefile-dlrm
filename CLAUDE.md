@@ -4,13 +4,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this service is
 
-> **Branch note — `team/25.104.x`.** This branch is cut from `main` for the DD-43191 Java 25 upgrade
-> epic. It does **not** carry the LIBRA-era work that lives on `team/dlrm8` / `team/libra1`: the
-> `pcfdlrm-test-support` module and its `WholePayloadMatcher`. Anything
-> describing those is out of scope here — see
-> `docs/pipeline/adrs/DD-43191-j25-parity-method.md` decision 7 for the J25 stories'
-> scope against what this branch actually contains.
-
 `pcfdlrm` (Prosecution Casefile DLRM — Data Lake / Reporting / Migration) is one of the HMCTS CPP bounded contexts. It sits **alongside** the main `prosecutioncasefile` context: it ingests **migrated** prosecution case files from the legacy estate, validates and accepts them, layers in court‑document material, and emits a single public event (`public.pcfdlrm.migrated-case-file-processed`) that `progression` consumes to bring the migrated case into the live pipeline.
 
 Built on the CPP framework (`uk.gov.moj.cpp.common:service-parent-pom`), packaged as a WAR, deployed to WildFly. Java 17.
@@ -177,7 +170,8 @@ local agent/rule/skill overrides are maintained here.
   links to supporting analysis) is repeated in that story's `00-input-brief.md`. There is no
   epic-level artefact directory.
 - **A story belongs to exactly one repo.** Stage 7 (CI) is per-repo, so a change needing work in
-  two repos is two stories, one per repo. The two DLRM repos are worked **independently, by separate
+  two repos is two stories, one per repo — DD-43099 here and DD-43078 in
+  `cpp-context-stagingdlrm` are the two halves of the same epic-level test hardening. The two DLRM repos are worked **independently, by separate
   developers**, so each repo's pipeline must be self-contained: no stage may need a file that lives
   only in the other repo.
 - **ADRs are named `<JIRA-KEY>-<slug>.md`, never numbered.** `docs/pipeline/adrs/DD-43191-j25-parity-method.md`.
