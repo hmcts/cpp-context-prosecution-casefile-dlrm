@@ -24,11 +24,11 @@
         <authorisation.service.version>0.1.49</authorisation.service.version>
         <coredomain.version>25.104.7</coredomain.version>
         <cpp.structure.version>2.0.335</cpp.structure.version>
-        <referencedata.version>17.104.140</referencedata.version>
+        <referencedata.version>17.104.149</referencedata.version>
         <referencedata.offences.version>17.104.52</referencedata.offences.version>
         <system.enterprise-id.version>0.0.3</system.enterprise-id.version>
         <resulting.version>17.0.50</resulting.version>
-        <progression.version>17.104.308</progression.version>
+        <progression.version>17.104.313</progression.version>
         <defence.version>17.104.102</defence.version>
         <material.version>17.0.85</material.version>
         <notification.notify.version>25.104.50</notification.notify.version>
@@ -160,6 +160,7 @@
         </site>
     </distributionManagement>
     <modules>
+        <module>pcfdlrm-test-support</module>
         <module>pcfdlrm-viewstore</module>
         <module>pcfdlrm-command</module>
         <module>pcfdlrm-datatypes-common</module>

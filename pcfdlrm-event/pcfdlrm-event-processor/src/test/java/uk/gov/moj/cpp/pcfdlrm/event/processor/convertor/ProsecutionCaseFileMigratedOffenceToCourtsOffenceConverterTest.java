@@ -33,12 +33,15 @@ import static uk.gov.moj.cpp.prosecution.casefile.dlrm.migrated.json.schemas.Mig
 import static uk.gov.moj.cpp.prosecution.casefile.dlrm.migrated.json.schemas.MigratedPlea.migratedPlea;
 import static uk.gov.moj.cpp.prosecution.casefile.dlrm.migrated.json.schemas.MigratedVerdict.migratedVerdict;
 
+import uk.gov.justice.core.courts.IndicatedPleaValue;
 import uk.gov.justice.core.courts.InitiationCode;
 import uk.gov.justice.core.courts.JurisdictionType;
+import uk.gov.justice.core.courts.Source;
 import uk.gov.moj.cpp.pcfdlrm.domain.OffenceIdsWithCourtHearingLocation;
 import uk.gov.moj.cpp.pcfdlrm.domain.ParamsVO;
 import uk.gov.moj.cpp.pcfdlrm.domain.ReferenceDataVO;
 import uk.gov.moj.cpp.pcfdlrm.service.ReferenceDataQueryService;
+import uk.gov.moj.cpp.prosecution.casefile.dlrm.json.schemas.ModeOfTrialReasonsReferenceData;
 import uk.gov.moj.cpp.prosecution.casefile.dlrm.json.schemas.OrganisationUnitReferenceData;
 import uk.gov.moj.cpp.prosecution.casefile.dlrm.json.schemas.PleaReferenceData;
 import uk.gov.moj.cpp.prosecution.casefile.dlrm.json.schemas.VehicleRelatedOffence;
@@ -60,6 +63,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -72,6 +76,7 @@ class ProsecutionCaseFileMigratedOffenceToCourtsOffenceConverterTest {
     private final String EITHER_WAY = "Either Way";
     private final String SUMMARY = "Summary";
     private final String XHIBIT = "XHIBIT";
+    private final String LIBRA = "LIBRA";
     private static final String INVALID = "INVALID";
     private final String INDICTABLE = "Indictable";
     private static final String GUILTY = "GUILTY";
@@ -81,6 +86,8 @@ class ProsecutionCaseFileMigratedOffenceToCourtsOffenceConverterTest {
     private final String OFFENCE_CODE_TVL_ABC = "TVL-ABC";
     private static final String NOT_GUILTY = "NOT GUILTY";
     private final String OUCODE_VALID = "C01BL00";
+    private static final LocalDate ALLOCATION_DECISION_DATE = LocalDate.of(2025, 3, 17);
+    private static final String ALLOCATION_DECISION_DATE_AS_STRING = "2025-03-17";
 
     @Mock
     private ReferenceDataQueryService referenceDataQueryService;
@@ -254,6 +261,123 @@ class ProsecutionCaseFileMigratedOffenceToCourtsOffenceConverterTest {
         assertThat(coreOffences.get(0).getAllocationDecision().getMotReasonId(), is(motReasonId));
     }
 
+    /**
+     * AC-001 / AC-002 / AC-003 (DD-34852) — Charge (C), Summons (S) and Postal Charge (Q) must all
+     * carry the allocation decision value (motReasonId / motReasonCode / motReasonDescription /
+     * sequenceNumber) AND the migrated allocationDecisionDate. FR-4 forbids per-case-type
+     * behaviour, so this is one parameterised test with identical assertions for all three.
+     */
+    @ParameterizedTest
+    @EnumSource(value = InitiationCode.class, names = {"C", "S", "Q"})
+    void shouldSetAllocationDecisionValueAndDateForChargeSummonsAndPostalChargeCases(final InitiationCode initiationCode) {
+        final UUID motReasonId = randomUUID();
+        final ReferenceDataVO referenceDataVO = buildReferenceDataWithOffenceAndModeOfTrial(SUMMARY, motReasonId.toString());
+        final ModeOfTrialReasonsReferenceData expectedModeOfTrialReason = referenceDataVO.getModeOfTrialReasonsReferenceData().get(1);
+        final UUID offenceId = randomUUID();
+
+        final List<MigratedOffence> offences = of(migratedOffence()
+                .withOffenceId(offenceId)
+                .withOffenceCode(OFFENCE_CODE_TVL_ABC)
+                .withOffenceCommittedDate(LocalDate.now())
+                .withAllocationDecision(migratedAllocationDecision()
+                        .withMotReasonId(motReasonId)
+                        .withAllocationDecisionDate(ALLOCATION_DECISION_DATE)
+                        .build())
+                .withReferenceData(offenceReferenceData()
+                        .withModeOfTrialDerived(SUMMARY)
+                        .build())
+                .build());
+
+        final ParamsVO paramsVO = new ParamsVO();
+        paramsVO.setReferenceDataVO(referenceDataVO);
+        paramsVO.setInitiationCode(initiationCode.name());
+        paramsVO.setMigrationSourceSystemName(XHIBIT);
+
+        final List<uk.gov.justice.core.courts.Offence> coreOffences = converter.convert(offences, paramsVO);
+
+        final uk.gov.justice.core.courts.AllocationDecision allocationDecision = coreOffences.get(0).getAllocationDecision();
+        assertThat(allocationDecision, is(notNullValue()));
+        assertThat(allocationDecision.getOffenceId(), is(offenceId));
+        assertThat(allocationDecision.getMotReasonId(), is(motReasonId));
+        assertThat(allocationDecision.getMotReasonCode(), is(expectedModeOfTrialReason.getCode()));
+        assertThat(allocationDecision.getMotReasonDescription(), is(expectedModeOfTrialReason.getDescription()));
+        assertThat(allocationDecision.getSequenceNumber(), is(Integer.valueOf(expectedModeOfTrialReason.getSeqNum())));
+        assertThat(allocationDecision.getAllocationDecisionDate(), is(ALLOCATION_DECISION_DATE_AS_STRING));
+    }
+
+    /**
+     * AC-005 / FR-6 (DD-34852) — an allocation decision is emitted, but the migrated payload carries
+     * no allocationDecisionDate, so the emitted date must be null (and therefore omitted from the
+     * dispatched JSON). No fallback or derived date is permitted.
+     */
+    @Test
+    void shouldOmitAllocationDecisionDateWhenMigratedDateAbsent() {
+        final UUID motReasonId = randomUUID();
+        final ReferenceDataVO referenceDataVO = buildReferenceDataWithOffenceAndModeOfTrial(SUMMARY, motReasonId.toString());
+        final ModeOfTrialReasonsReferenceData expectedModeOfTrialReason = referenceDataVO.getModeOfTrialReasonsReferenceData().get(1);
+        final UUID offenceId = randomUUID();
+
+        final List<MigratedOffence> offences = of(migratedOffence()
+                .withOffenceId(offenceId)
+                .withOffenceCode(OFFENCE_CODE_TVL_ABC)
+                .withOffenceCommittedDate(LocalDate.now())
+                .withAllocationDecision(migratedAllocationDecision()
+                        .withMotReasonId(motReasonId)
+                        .build())
+                .withReferenceData(offenceReferenceData()
+                        .withModeOfTrialDerived(SUMMARY)
+                        .build())
+                .build());
+
+        final ParamsVO paramsVO = new ParamsVO();
+        paramsVO.setReferenceDataVO(referenceDataVO);
+        paramsVO.setInitiationCode(InitiationCode.C.name());
+        paramsVO.setMigrationSourceSystemName(XHIBIT);
+
+        final List<uk.gov.justice.core.courts.Offence> coreOffences = converter.convert(offences, paramsVO);
+
+        final uk.gov.justice.core.courts.AllocationDecision allocationDecision = coreOffences.get(0).getAllocationDecision();
+        assertThat(allocationDecision, is(notNullValue()));
+        assertThat(allocationDecision.getMotReasonId(), is(motReasonId));
+        assertThat(allocationDecision.getMotReasonCode(), is(expectedModeOfTrialReason.getCode()));
+        assertThat(allocationDecision.getMotReasonDescription(), is(expectedModeOfTrialReason.getDescription()));
+        assertThat(allocationDecision.getSequenceNumber(), is(Integer.valueOf(expectedModeOfTrialReason.getSeqNum())));
+        assertThat(allocationDecision.getAllocationDecisionDate(), is(nullValue()));
+    }
+
+    /**
+     * AC-006 / FR-7 (DD-34852) — the summary-only fallback path, where the migrated offence has no
+     * allocationDecision object at all. The summary-only decision must still be emitted, with a null
+     * date and no NullPointerException from the new null-guarded date lookup.
+     */
+    @Test
+    void shouldNotSetAllocationDecisionDateForSummaryOnlyFallback() {
+        final ReferenceDataVO referenceDataVO = buildReferenceDataWithOffenceAndModeOfTrial(SUMMARY);
+        final UUID offenceId = randomUUID();
+
+        final List<MigratedOffence> offences = of(migratedOffence()
+                .withOffenceId(offenceId)
+                .withOffenceCode(OFFENCE_CODE_TVL_ABC)
+                .withCount(3)
+                .withOffenceCommittedDate(LocalDate.now())
+                .withReferenceData(offenceReferenceData()
+                        .withModeOfTrialDerived(SUMMARY)
+                        .build())
+                .build());
+
+        final ParamsVO paramsVO = new ParamsVO();
+        paramsVO.setReferenceDataVO(referenceDataVO);
+        paramsVO.setInitiationCode(InitiationCode.O.name());
+        paramsVO.setMigrationSourceSystemName(XHIBIT);
+
+        final List<uk.gov.justice.core.courts.Offence> coreOffences = converter.convert(offences, paramsVO);
+
+        final uk.gov.justice.core.courts.AllocationDecision allocationDecision = coreOffences.get(0).getAllocationDecision();
+        assertThat(allocationDecision, is(notNullValue()));
+        assertThat(allocationDecision.getMotReasonId(), is(notNullValue()));
+        assertThat(allocationDecision.getAllocationDecisionDate(), is(nullValue()));
+    }
+
     @ParameterizedTest
     @CsvSource({"G", "IG"})
     void shouldSetConvictionDateAsPleaDateWhenPleaIsGuilty(String pleaCode) {
@@ -326,6 +450,26 @@ class ProsecutionCaseFileMigratedOffenceToCourtsOffenceConverterTest {
                 buildOffences(), paramsVO);
 
         assertThat(coreOffences.get(0).getMaxPenalty(), is("Max Penalty"));
+    }
+
+    // DD-43502: LIBRA sends an end date only for offence date code 4 ("between"); XHIBIT unchanged.
+    @ParameterizedTest
+    @CsvSource({"LIBRA, 1, false", "LIBRA, 4, true", "XHIBIT, 1, true"})
+    void shouldSendEndDateOnlyForDateCodeBetweenForLibra(final String sourceSystemName, final Integer offenceDateCode, final boolean endDateSent) {
+        final LocalDate offenceCommittedEndDate = LocalDate.now().minusDays(1);
+        final List<MigratedOffence> offences = buildOffences().stream()
+                .map(offence -> migratedOffence().withValuesFrom(offence)
+                        .withOffenceDateCode(offenceDateCode)
+                        .withOffenceCommittedEndDate(offenceCommittedEndDate)
+                        .build())
+                .toList();
+        final ParamsVO paramsVO = new ParamsVO();
+        paramsVO.setMigrationSourceSystemName(sourceSystemName);
+        paramsVO.setReferenceDataVO(buildReferenceDataIncludingDvlaCode());
+
+        final List<uk.gov.justice.core.courts.Offence> coreOffences = converter.convert(offences, paramsVO);
+
+        assertThat(coreOffences.get(0).getEndDate(), is(endDateSent ? offenceCommittedEndDate.toString() : null));
     }
 
     @Test
@@ -937,6 +1081,34 @@ class ProsecutionCaseFileMigratedOffenceToCourtsOffenceConverterTest {
 
 
     @Test
+    void shouldSetVehicleMakeOnOffenceFacts() {
+        final UUID offenceId = randomUUID();
+        final String vehicleMake = "Ford";
+        final ReferenceDataVO referenceDataVO = buildReferenceDataWithOffenceAndModeOfTrial(EITHER_WAY);
+
+        final List<MigratedOffence> offences = of(migratedOffence()
+                .withOffenceId(offenceId)
+                .withOffenceCode(OFFENCE_CODE_TVL_ABC)
+                .withOffenceCommittedDate(LocalDate.now())
+                .withVehicleRelatedOffence(new VehicleRelatedOffence("OTHER", "L"))
+                .withVehicleMake(vehicleMake)
+                .withReferenceData(offenceReferenceData()
+                        .withModeOfTrialDerived(SUMMARY)
+                        .build())
+                .build());
+
+        final ParamsVO paramsVO = new ParamsVO();
+        paramsVO.setMigrationSourceSystemName(XHIBIT);
+        paramsVO.setReferenceDataVO(referenceDataVO);
+
+        final List<uk.gov.justice.core.courts.Offence> coreOffences = converter.convert(offences, paramsVO);
+
+        final uk.gov.justice.core.courts.Offence offence = coreOffences.get(0);
+        assertThat(offence.getOffenceFacts(), notNullValue());
+        assertThat(offence.getOffenceFacts().getVehicleMake(), is(vehicleMake));
+    }
+
+    @Test
     void shouldHandleNullOffenceFacts() {
         final UUID offenceId = randomUUID();
         final ReferenceDataVO referenceDataVO = buildReferenceDataWithOffenceAndModeOfTrial(EITHER_WAY);
@@ -1391,6 +1563,184 @@ class ProsecutionCaseFileMigratedOffenceToCourtsOffenceConverterTest {
         assertThat(offence.getId(), is(offenceId));
         assertNotNull(offence.getCustodyTimeLimit());
         assertThat(offence.getCustodyTimeLimit().getTimeLimit(), is(custodyTimeLimit.toString()));
+    }
+
+    @Test
+    void shouldPopulateIndicatedPleaAndClearPleaWhenPleaValueIsIndicatedGuilty() {
+        final ReferenceDataVO referenceDataVO = buildReferenceDataWithOffenceAndModeOfTrial(EITHER_WAY);
+        final UUID offenceId = randomUUID();
+        final LocalDate pleaDate = LocalDate.now().minusDays(1);
+
+        final Map<UUID, Map<UUID, PleaReferenceData>> pleaReferenceDataMap = new HashMap<>();
+        pleaReferenceDataMap.put(randomUUID(), Map.of(offenceId, PleaReferenceData.pleaReferenceData()
+                .withPleaValue("INDICATED_GUILTY").withPleaTypeCode("IG").withPleaTypeGuiltyFlag("Yes").build()));
+        referenceDataVO.setPleaReferenceDataMap(pleaReferenceDataMap);
+
+        final List<MigratedOffence> offences = of(migratedOffence()
+                .withOffenceId(offenceId)
+                .withOffenceCode(OFFENCE_CODE_TVL_ABC)
+                .withOffenceCommittedDate(LocalDate.now())
+                .withPlea(migratedPlea().withId(randomUUID()).withPleaDate(pleaDate).build())
+                .build());
+
+        final ParamsVO paramsVO = new ParamsVO();
+        paramsVO.setMigrationSourceSystemName(LIBRA);
+        paramsVO.setReferenceDataVO(referenceDataVO);
+
+        final uk.gov.justice.core.courts.Offence offence = converter.convert(offences, paramsVO).get(0);
+
+        assertNull(offence.getPlea());
+        assertThat(offence.getIndicatedPlea(), is(notNullValue()));
+        assertThat(offence.getIndicatedPlea().getOffenceId(), is(offenceId));
+        assertThat(offence.getIndicatedPlea().getIndicatedPleaValue(), is(IndicatedPleaValue.INDICATED_GUILTY));
+        assertThat(offence.getIndicatedPlea().getIndicatedPleaDate(), is(pleaDate.toString()));
+        assertThat(offence.getIndicatedPlea().getSource(), is(Source.IN_COURT));
+    }
+
+    @Test
+    void shouldPopulateIndicatedPleaAndClearPleaWhenPleaValueIsIndicatedNotGuilty() {
+        final ReferenceDataVO referenceDataVO = buildReferenceDataWithOffenceAndModeOfTrial(EITHER_WAY);
+        final UUID offenceId = randomUUID();
+        final LocalDate pleaDate = LocalDate.now().minusDays(1);
+
+        final Map<UUID, Map<UUID, PleaReferenceData>> pleaReferenceDataMap = new HashMap<>();
+        pleaReferenceDataMap.put(randomUUID(), Map.of(offenceId, PleaReferenceData.pleaReferenceData()
+                .withPleaValue("INDICATED_NOT_GUILTY").withPleaTypeCode("ING").withPleaTypeGuiltyFlag("No").build()));
+        referenceDataVO.setPleaReferenceDataMap(pleaReferenceDataMap);
+
+        final List<MigratedOffence> offences = of(migratedOffence()
+                .withOffenceId(offenceId)
+                .withOffenceCode(OFFENCE_CODE_TVL_ABC)
+                .withOffenceCommittedDate(LocalDate.now())
+                .withPlea(migratedPlea().withId(randomUUID()).withPleaDate(pleaDate).build())
+                .build());
+
+        final ParamsVO paramsVO = new ParamsVO();
+        paramsVO.setMigrationSourceSystemName(LIBRA);
+        paramsVO.setReferenceDataVO(referenceDataVO);
+
+        final uk.gov.justice.core.courts.Offence offence = converter.convert(offences, paramsVO).get(0);
+
+        assertNull(offence.getPlea());
+        assertThat(offence.getIndicatedPlea(), is(notNullValue()));
+        assertThat(offence.getIndicatedPlea().getOffenceId(), is(offenceId));
+        assertThat(offence.getIndicatedPlea().getIndicatedPleaValue(), is(IndicatedPleaValue.INDICATED_NOT_GUILTY));
+        assertThat(offence.getIndicatedPlea().getIndicatedPleaDate(), is(pleaDate.toString()));
+        assertThat(offence.getIndicatedPlea().getSource(), is(Source.IN_COURT));
+    }
+
+    @Test
+    void shouldDefaultIndicatedPleaDateToTodayWhenIndicatedNotGuiltyAndPleaDateMissing() {
+        final ReferenceDataVO referenceDataVO = buildReferenceDataWithOffenceAndModeOfTrial(EITHER_WAY);
+        final UUID offenceId = randomUUID();
+
+        final Map<UUID, Map<UUID, PleaReferenceData>> pleaReferenceDataMap = new HashMap<>();
+        pleaReferenceDataMap.put(randomUUID(), Map.of(offenceId, PleaReferenceData.pleaReferenceData()
+                .withPleaValue("INDICATED_NOT_GUILTY").withPleaTypeCode("ING").withPleaTypeGuiltyFlag("No").build()));
+        referenceDataVO.setPleaReferenceDataMap(pleaReferenceDataMap);
+
+        final List<MigratedOffence> offences = of(migratedOffence()
+                .withOffenceId(offenceId)
+                .withOffenceCode(OFFENCE_CODE_TVL_ABC)
+                .withOffenceCommittedDate(LocalDate.now())
+                .withPlea(migratedPlea().withId(randomUUID()).build())
+                .build());
+
+        final ParamsVO paramsVO = new ParamsVO();
+        paramsVO.setMigrationSourceSystemName(LIBRA);
+        paramsVO.setReferenceDataVO(referenceDataVO);
+
+        final uk.gov.justice.core.courts.Offence offence = converter.convert(offences, paramsVO).get(0);
+
+        assertNull(offence.getPlea());
+        assertThat(offence.getIndicatedPlea().getIndicatedPleaDate(), is(LocalDate.now().toString()));
+    }
+
+    @Test
+    void shouldTreatIndicatedGuiltyAsGuiltyWhenDerivingCustodyTimeLimit() {
+        final ReferenceDataVO referenceDataVO = buildReferenceDataWithOffenceAndModeOfTrial(EITHER_WAY);
+        final UUID offenceId = randomUUID();
+
+        final Map<UUID, Map<UUID, PleaReferenceData>> pleaReferenceDataMap = new HashMap<>();
+        pleaReferenceDataMap.put(randomUUID(), Map.of(offenceId, PleaReferenceData.pleaReferenceData()
+                .withPleaValue("INDICATED_GUILTY").withPleaTypeCode("IG").withPleaTypeGuiltyFlag("Yes").build()));
+        referenceDataVO.setPleaReferenceDataMap(pleaReferenceDataMap);
+
+        final List<MigratedOffence> offences = of(migratedOffence()
+                .withOffenceId(offenceId)
+                .withOffenceCode(OFFENCE_CODE_TVL_ABC)
+                .withOffenceCommittedDate(LocalDate.now())
+                .withPlea(migratedPlea().withId(randomUUID()).withPleaDate(LocalDate.now()).build())
+                .build());
+
+        final ParamsVO paramsVO = new ParamsVO();
+        paramsVO.setMigrationSourceSystemName(LIBRA);
+        paramsVO.setReferenceDataVO(referenceDataVO);
+        paramsVO.setCustodyStatus("C");
+        paramsVO.setCustodyTimeLimit(LocalDate.now());
+
+        final uk.gov.justice.core.courts.Offence offence = converter.convert(offences, paramsVO).get(0);
+
+        assertNull(offence.getCustodyTimeLimit());
+        assertThat(offence.getIndicatedPlea().getIndicatedPleaValue(), is(IndicatedPleaValue.INDICATED_GUILTY));
+    }
+
+    @Test
+    void shouldKeepIndicatedGuiltyOnPleaObjectForXhibit() {
+        final ReferenceDataVO referenceDataVO = buildReferenceDataWithOffenceAndModeOfTrial(EITHER_WAY);
+        final UUID offenceId = randomUUID();
+        final LocalDate pleaDate = LocalDate.now().minusDays(1);
+
+        final Map<UUID, Map<UUID, PleaReferenceData>> pleaReferenceDataMap = new HashMap<>();
+        pleaReferenceDataMap.put(randomUUID(), Map.of(offenceId, PleaReferenceData.pleaReferenceData()
+                .withPleaValue("INDICATED_GUILTY").withPleaTypeCode("IG").withPleaTypeGuiltyFlag("Yes").build()));
+        referenceDataVO.setPleaReferenceDataMap(pleaReferenceDataMap);
+
+        final List<MigratedOffence> offences = of(migratedOffence()
+                .withOffenceId(offenceId)
+                .withOffenceCode(OFFENCE_CODE_TVL_ABC)
+                .withOffenceCommittedDate(LocalDate.now())
+                .withPlea(migratedPlea().withId(randomUUID()).withPleaDate(pleaDate).build())
+                .build());
+
+        final ParamsVO paramsVO = new ParamsVO();
+        paramsVO.setMigrationSourceSystemName(XHIBIT);
+        paramsVO.setReferenceDataVO(referenceDataVO);
+
+        final uk.gov.justice.core.courts.Offence offence = converter.convert(offences, paramsVO).get(0);
+
+        assertNull(offence.getIndicatedPlea());
+        assertThat(offence.getPlea(), is(notNullValue()));
+        assertThat(offence.getPlea().getPleaValue(), is("INDICATED_GUILTY"));
+    }
+
+    @Test
+    void shouldKeepIndicatedNotGuiltyOnPleaObjectForXhibit() {
+        final ReferenceDataVO referenceDataVO = buildReferenceDataWithOffenceAndModeOfTrial(EITHER_WAY);
+        final UUID offenceId = randomUUID();
+        final LocalDate pleaDate = LocalDate.now().minusDays(1);
+
+        final Map<UUID, Map<UUID, PleaReferenceData>> pleaReferenceDataMap = new HashMap<>();
+        pleaReferenceDataMap.put(randomUUID(), Map.of(offenceId, PleaReferenceData.pleaReferenceData()
+                .withPleaValue("INDICATED_NOT_GUILTY").withPleaTypeCode("ING").withPleaTypeGuiltyFlag("No").build()));
+        referenceDataVO.setPleaReferenceDataMap(pleaReferenceDataMap);
+
+        final List<MigratedOffence> offences = of(migratedOffence()
+                .withOffenceId(offenceId)
+                .withOffenceCode(OFFENCE_CODE_TVL_ABC)
+                .withOffenceCommittedDate(LocalDate.now())
+                .withPlea(migratedPlea().withId(randomUUID()).withPleaDate(pleaDate).build())
+                .build());
+
+        final ParamsVO paramsVO = new ParamsVO();
+        paramsVO.setMigrationSourceSystemName(XHIBIT);
+        paramsVO.setReferenceDataVO(referenceDataVO);
+
+        final uk.gov.justice.core.courts.Offence offence = converter.convert(offences, paramsVO).get(0);
+
+        assertNull(offence.getIndicatedPlea());
+        assertThat(offence.getPlea(), is(notNullValue()));
+        assertThat(offence.getPlea().getPleaValue(), is("INDICATED_NOT_GUILTY"));
     }
 
 }
