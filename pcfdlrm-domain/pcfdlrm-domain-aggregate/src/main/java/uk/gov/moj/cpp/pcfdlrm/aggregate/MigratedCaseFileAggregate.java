@@ -113,6 +113,7 @@ public class MigratedCaseFileAggregate implements Aggregate {
     private static final long serialVersionUID = -6786924305887766569L;
     private static final String XHIBIT = "XHIBIT";
     private static final String LIBRA = "LIBRA";
+    private static final String PRIVATE_SECTION_CODE = "PSJH";
     private static final String MIGRATED_CASE_NOT_FOUND_IN_AUTOMATION = "Migrated case not found in Automation";
     public static final String NO_MATCHING_DEFENDANTS_WITH_HEARINGS_FOUND_FOR_HEARING = "No matching defendants with hearings found for the hearing";
     public static final String OFFENCE_VALIDATION = "Offence validation";
@@ -393,7 +394,8 @@ public class MigratedCaseFileAggregate implements Aggregate {
                             materials
                                     .forEach(migratedMaterial -> {
                                         MaterialAdded materialAdded = addMaterial(caseId, prosecutingAuthority, prosecutorDefendantId, migratedMaterial, false, ZonedDateTime.now(),
-                                                referenceDataQueryService, sections, finalReceiveMigratedCaseFile.getMigratedCaseDetails().getDefendants(), documentMetadataReferenceDataList, CC);
+                                                referenceDataQueryService, sectionFor(migratedMaterial, sections, documentMetadataReferenceDataList, isLibra(finalReceiveMigratedCaseFile)),
+                                                finalReceiveMigratedCaseFile.getMigratedCaseDetails().getDefendants(), documentMetadataReferenceDataList, CC);
                                         if (materialAdded != null) {
                                             builder.add(materialAdded);
                                         }
@@ -654,25 +656,42 @@ public class MigratedCaseFileAggregate implements Aggregate {
     private MaterialAdded addMaterial(final UUID caseId, final String prosecutingAuthority,
                                       final String prosecutorDefendantId, final MigratedMaterial migratedMaterial, final Boolean isCpsCase,
                                       final ZonedDateTime receivedDateTime, final ReferenceDataQueryService referenceDataQueryService,
-                                      final Map<String, ImmutablePair<String, String>> sections, final List<MigratedDefendant> defendants,
+                                      final ImmutablePair<String, String> section, final List<MigratedDefendant> defendants,
                                       final List<DocumentTypeAccessReferenceData> documentMetadataReferenceDataList, CaseType caseType) {
 
-        final ImmutablePair<String, String> fileType = Optional.ofNullable(sections.get(migratedMaterial.getFileType()))
-                .orElseThrow(() -> new NotYetImplementedException("File type matching cps bundle code is not found in map"));
         Material material = Material.material()
-                .withDocumentType(fileType.right)
+                .withDocumentType(section.right)
                 .withFileType(migratedMaterial.getFileType())
                 .withFileCloudLocation(migratedMaterial.getAzureLocation())
                 .build();
         final ZonedDateTime materialReceivedDateTime = Optional.ofNullable(migratedMaterial.getReceivedDateTime()).orElse(receivedDateTime);
         Object materialEvent = validateMaterialWithDocumentDetails(caseId, prosecutingAuthority, prosecutorDefendantId, material,
-                referenceDataQueryService, materialReceivedDateTime, isCpsCase, sections.get(migratedMaterial.getFileType()).left, defendants,
+                referenceDataQueryService, materialReceivedDateTime, isCpsCase, section.left, defendants,
                 documentMetadataReferenceDataList, caseType);
         if (materialEvent instanceof MaterialAdded materialAdded) {
             return materialAdded;
         } else {
             throw new NotYetImplementedException("Only happy path implemented now");
         }
+    }
+
+    // A material is filed under its bundle code's section. An unmapped LIBRA material goes to the
+    // private section for Judges and HMCTS (PSJH) instead of failing the case.
+    private ImmutablePair<String, String> sectionFor(final MigratedMaterial migratedMaterial,
+                                                     final Map<String, ImmutablePair<String, String>> sections,
+                                                     final List<DocumentTypeAccessReferenceData> documentTypeAccessList,
+                                                     final boolean libra) {
+        final ImmutablePair<String, String> mappedSection = sections.get(migratedMaterial.getFileType());
+        if (Objects.nonNull(mappedSection)) {
+            return mappedSection;
+        }
+        final Optional<ImmutablePair<String, String>> privateSection = libra
+                ? documentTypeAccessList.stream()
+                        .filter(documentTypeAccess -> PRIVATE_SECTION_CODE.equals(documentTypeAccess.getSectionCode()))
+                        .findFirst()
+                        .map(documentTypeAccess -> ImmutablePair.of(documentTypeAccess.getSectionCode(), documentTypeAccess.getSection()))
+                : Optional.empty();
+        return privateSection.orElseThrow(() -> new NotYetImplementedException("File type matching cps bundle code is not found in map"));
     }
 
     public Stream<Object> acceptMigratedCase() {
