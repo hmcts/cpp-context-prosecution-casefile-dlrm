@@ -36,6 +36,7 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -80,6 +81,9 @@ class ReceiveMigratedCaseFileIT {
             "6", "550f6f7a-c002-11e9-a355-529269fb1662",
             "8", "530f6f7a-c002-11e9-a355-529269fb1662",
             "99", "520f6f7a-c002-11e9-a355-529269fb1662");
+
+    // documentTypeId of "Private section - Judges & HMCTS" (PSJH) in the reference-data stubs.
+    private static final String PRIVATE_SECTION_DOCUMENT_TYPE_ID = "520f6f7a-c002-11e9-a355-529269fb1662";
 
     @BeforeAll
     static void setup() {
@@ -432,6 +436,105 @@ class ReceiveMigratedCaseFileIT {
         assertThat(courtDocument.getJsonArray("materials").size(), is(1));
         assertThat(courtDocument.getJsonObject("documentCategory").getJsonObject("defendantDocument").getJsonArray("defendants").getString(0), is(defendantId));
         assertThat(courtDocument.getJsonObject("documentCategory").getJsonObject("defendantDocument").getJsonArray("defendants").size(), is(1));
+
+        receiveMigratedCaseFileHelper.verifyMigratedCaseAccepted(addMaterialHelper, submissionId, caseId, caseUrn);
+    }
+
+    // A LIBRA material whose bundle code has no section is filed under "Private section - Judges & HMCTS",
+    // and a mapped one keeps its own. Bundle 0 is in reference data with no target section, bundle 18 is not in
+    // reference data at all, and bundle 3 is mapped. Upload locations 33-35 are unique across the run.
+    @Test
+    void shouldStoreUnmappedLibraMaterialInPrivateSectionOnAccept() {
+        final String submissionId = UUID.randomUUID().toString();
+        final String caseId = UUID.randomUUID().toString();
+        final String defendantId = UUID.randomUUID().toString();
+        final String caseUrn = RandomStringUtils.secure().nextAlphanumeric(10);
+        final Map<String, String> bundleToLocation = Map.of(
+                "0", "http://inazure/secrets/33",
+                "18", "http://inazure/secrets/34",
+                "3", "http://inazure/secrets/35");
+
+        final String staticPayLoad = getStringFromResource("command-json/pcfdlrm.command.receive-migrated-case-file-with-allocation-decision.json")
+                .replace("SUBMISSION_ID", submissionId)
+                .replace("CASE_ID", caseId)
+                .replace("CASE_URN", caseUrn)
+                .replace("DEFENDANT_ID", defendantId)
+                .replace("HEARING_DATE", LocalDate.now().plusDays(1).toString())
+                .replace("\"migrationSourceSystemName\": \"XHIBIT\"", "\"migrationSourceSystemName\": \"LIBRA\"");
+
+        final JsonArrayBuilder materials = JsonObjects.createArrayBuilder();
+        for (final String bundle : List.of("0", "18", "3")) {
+            materials.add(createObjectBuilder()
+                    .add("id", randomUUID().toString())
+                    .add("azureLocation", bundleToLocation.get(bundle))
+                    .add("fileName", "bundle-" + bundle + ".pdf")
+                    .add("fileType", bundle)
+                    .add("documentType", 2));
+        }
+        final JsonObject receiveMigratedCaseFile = JsonObjects.createReader(new StringReader(staticPayLoad)).readObject();
+        receiveMigratedCaseFileHelper.receiveMigratedCaseFile(JsonObjects.createObjectBuilder(receiveMigratedCaseFile)
+                .add("materials", materials)
+                .build()
+                .toString());
+
+        final Map<String, String> materialIdToBundle = new HashMap<>();
+        for (int i = 0; i < bundleToLocation.size(); i++) {
+            final JsonObject materialAdded = receiveMigratedCaseFileHelper.nextMaterialAdded(addMaterialHelper).payloadAsJsonObject();
+            final JsonObject material = materialAdded.getJsonObject("material");
+            final String bundle = material.getString("fileType");
+            final String level = materialAdded.getString("documentCategory");
+            final String documentTypeId = materialAdded.getString("documentTypeId");
+            final String sectionCode = materialAdded.getString("sectionCode");
+
+            if ("3".equals(bundle)) {
+                assertThat(sectionCode, is("WS"));
+                assertThat(level, is("Case level"));
+                assertThat(documentTypeId, is(LIBRA_BUNDLE_DOCUMENT_TYPE_IDS.get("3")));
+            } else {
+                assertThat("bundle " + bundle, sectionCode, is("PSJH"));
+                assertThat("bundle " + bundle, level, is("Defendant level"));
+                assertThat("bundle " + bundle, documentTypeId, is(PRIVATE_SECTION_DOCUMENT_TYPE_ID));
+                assertThat("bundle " + bundle, material.getString("documentType"), is("Private section - Judges & HMCTS"));
+            }
+
+            final JsonObject upload = receiveMigratedCaseFileHelper.uploadFileRequestsFor(bundleToLocation.get(bundle), 1).get(0);
+            assertThat("bundle " + bundle, upload.getJsonObject("_metadata").getJsonObject("ccMetadata").getString("sectionCode"), is(sectionCode));
+
+            // Material echoes back the ccMetadata pcfdlrm sent it.
+            final String materialId = randomUUID().toString();
+            materialIdToBundle.put(materialId, bundle);
+            sendMaterialAdded(createMaterialAddedPayload(materialId, caseId, defendantId, level, null, documentTypeId));
+        }
+        assertThat(Set.copyOf(materialIdToBundle.values()), is(bundleToLocation.keySet()));
+
+        receiveMigratedCaseFileHelper.verifyMigratedCaseFileReceived(addMaterialHelper, submissionId);
+        receiveMigratedCaseFileHelper.triggerAcceptMigratedCase(caseId);
+
+        final Map<String, String> materialsNotYetReady = new HashMap<>(materialIdToBundle);
+        for (int i = 0; i < bundleToLocation.size(); i++) {
+            final JsonObject event = receiveMigratedCaseFileHelper.nextMaterialReadyForCourtDocument(addMaterialHelper).payloadAsJsonObject();
+            materialsNotYetReady.remove(event.getString("materialId"));
+        }
+        assertThat(materialsNotYetReady.isEmpty(), is(true));
+
+        final Map<String, JsonObject> addCourtDocumentRequests =
+                receiveMigratedCaseFileHelper.addCourtDocumentRequestsByMaterialIdFor(caseId, bundleToLocation.size());
+        assertThat(addCourtDocumentRequests.keySet(), is(materialIdToBundle.keySet()));
+        for (final Map.Entry<String, JsonObject> request : addCourtDocumentRequests.entrySet()) {
+            final String bundle = materialIdToBundle.get(request.getKey());
+            final JsonObject courtDocument = request.getValue().getJsonObject("courtDocument");
+            final JsonObject category = courtDocument.getJsonObject("documentCategory");
+
+            if ("3".equals(bundle)) {
+                assertThat(courtDocument.getString("documentTypeId"), is(LIBRA_BUNDLE_DOCUMENT_TYPE_IDS.get("3")));
+                assertThat(category.getJsonObject("caseDocument").getString("prosecutionCaseId"), is(caseId));
+                assertThat(category.containsKey("defendantDocument"), is(false));
+            } else {
+                assertThat("bundle " + bundle, courtDocument.getString("documentTypeId"), is(PRIVATE_SECTION_DOCUMENT_TYPE_ID));
+                assertThat("bundle " + bundle, category.getJsonObject("defendantDocument").getJsonArray("defendants").getString(0), is(defendantId));
+                assertThat("bundle " + bundle, category.getJsonObject("defendantDocument").getJsonArray("defendants").size(), is(1));
+            }
+        }
 
         receiveMigratedCaseFileHelper.verifyMigratedCaseAccepted(addMaterialHelper, submissionId, caseId, caseUrn);
     }

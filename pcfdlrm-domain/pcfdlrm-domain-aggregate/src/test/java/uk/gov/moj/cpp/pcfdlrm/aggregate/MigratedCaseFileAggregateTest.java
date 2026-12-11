@@ -55,6 +55,7 @@ import static uk.gov.moj.cpp.pcfdlrm.builder.TestConstants.SOURCE_SYSTEM_XHIBIT_
 import static uk.gov.moj.cpp.pcfdlrm.test.FixtureLoader.fixture;
 import static uk.gov.moj.cpp.pcfdlrm.test.WholePayloadMatcher.matchesWholePayload;
 import static uk.gov.moj.cpp.pcfdlrm.validation.ProblemCode.COURTROOM_ID_INVALID;
+import static uk.gov.moj.cpp.prosecution.casefile.dlrm.json.schemas.DocumentCategoryLevel.DEFENDANT_LEVEL;
 import static uk.gov.moj.cpp.prosecution.casefile.dlrm.json.schemas.Language.W;
 import static uk.gov.moj.cpp.prosecution.casefile.dlrm.migrated.json.schemas.MigratedDefendant.migratedDefendant;
 
@@ -305,33 +306,91 @@ class MigratedCaseFileAggregateTest {
     }
 
     @Test
-    void shouldThrowNotYetImplementedWhenDocumentIsNotPdf() {
+    void shouldFileUnmappedLibraMaterialUnderPrivateSection() {
+        final List<MaterialAdded> materialsAdded = receiveMaterials(SOURCE_SYSTEM_LIBRA,
+                List.of(migratedMaterialWithFileType("18", "azure/unmapped.pdf")),
+                getSections(), getDocumentMetadataReferenceDataList());
 
-        final List<MigratedMaterial> migratedMaterials = createMigratedMaterials(1, "doc");
-        MigratedMaterial migratedMaterial = MigratedMaterial.migratedMaterial()
-                .withValuesFrom(migratedMaterials.get(0))
-                .withFileType("18")
-                .build();
+        assertThat(materialsAdded, hasSize(1));
+        assertFiledUnderPrivateSection(materialsAdded.get(0), "18");
+    }
 
-        final MigratedCaseDetails migCaseDetails = buildMigratedCaseDetails("MALE", "YYYY", W.name(), null, null, null, null, sourceSystem(SOURCE_SYSTEM_XHIBIT, SOURCE_SYSTEM_XHIBIT_IDENDIFIER));
+    @Test
+    void shouldKeepMappedLibraSectionAlongsideUnmappedMaterial() {
+        final List<DocumentTypeAccessReferenceData> documentTypeAccess = List.of(
+                getDocumentMetadataReferenceDataList().get(0),
+                new DocumentTypeAccessReferenceData(false, null, "Case level",
+                        UUID.fromString("e3e3e3e3-3333-4333-8333-333333333333"), "Witness Statements", "WS", null, null, null));
 
-        MigratedCaseDetails amendedMigCaseDetails = MigratedCaseDetails.migratedCaseDetails()
-                .withValuesFrom(migCaseDetails)
-                .withMigrationSourceSystem(MigrationSourceSystem.migrationSourceSystem()
-                        .withMigrationSourceSystemCaseIdentifier("LIBRA123")
-                        .withMigrationSourceSystemName("LIBRA")
-                        .build())
-                .build();
+        final List<MaterialAdded> materialsAdded = receiveMaterials(SOURCE_SYSTEM_LIBRA,
+                List.of(migratedMaterialWithFileType("3", "azure/mapped.pdf"), migratedMaterialWithFileType("0", "azure/unmapped.pdf")),
+                getSections(), documentTypeAccess);
 
-        final Prosecution amendedprosecution = buildProsecution(migCaseDetails);
-        final ReceiveMigratedCaseFile receiveMigratedCase = buildReceiveMigratedCaseFile(amendedMigCaseDetails, singletonList(migratedMaterial));
+        assertThat(materialsAdded, hasSize(2));
+        final MaterialAdded mapped = materialsAdded.get(0);
+        assertThat(mapped.getSectionCode(), is("WS"));
+        assertThat(mapped.getDocumentType(), is("Witness Statements"));
+        assertThat(mapped.getDocumentTypeId(), is("e3e3e3e3-3333-4333-8333-333333333333"));
+        assertThat(mapped.getMaterial().getFileType(), is("3"));
+        assertFiledUnderPrivateSection(materialsAdded.get(1), "0");
+    }
 
-        prosecutionWithReferenceData = new ProsecutionWithReferenceData(amendedprosecution);
+    @Test
+    void shouldStillThrowForUnmappedLibraMaterialWhenNoPrivateSectionInReferenceData() {
+        final List<DocumentTypeAccessReferenceData> noPrivateSection = List.of(
+                new DocumentTypeAccessReferenceData(false, null, "Case level",
+                        UUID.randomUUID(), "Witness Statements", "WS", null, null, null));
+        final List<MigratedMaterial> materials = List.of(migratedMaterialWithFileType("18", "azure/unmapped.pdf"));
+        final Map<String, ImmutablePair<String, String>> sections = getSections();
 
-        MigratedCaseFileAggregate.NotYetImplementedException exception = assertThrows(MigratedCaseFileAggregate.NotYetImplementedException.class, () ->
-                receiveMigratedCaseFile(receiveMigratedCase, prosecutionWithReferenceData)
-        );
+        final MigratedCaseFileAggregate.NotYetImplementedException exception = assertThrows(MigratedCaseFileAggregate.NotYetImplementedException.class,
+                () -> receiveMaterials(SOURCE_SYSTEM_LIBRA, materials, sections, noPrivateSection));
         assertEquals("File type matching cps bundle code is not found in map", exception.getMessage());
+    }
+
+    @Test
+    void shouldStillThrowForUnmappedXhibitMaterial() {
+        final Map<String, ImmutablePair<String, String>> sectionsWithout99 = Map.of("3", ImmutablePair.of("WS", "Witness Statements"));
+        final List<MigratedMaterial> materials = List.of(migratedMaterialWithFileType("99", "azure/record-sheet.pdf"));
+        final List<DocumentTypeAccessReferenceData> documentTypeAccess = getDocumentMetadataReferenceDataList();
+
+        final MigratedCaseFileAggregate.NotYetImplementedException exception = assertThrows(MigratedCaseFileAggregate.NotYetImplementedException.class,
+                () -> receiveMaterials(SOURCE_SYSTEM_XHIBIT, materials, sectionsWithout99, documentTypeAccess));
+        assertEquals("File type matching cps bundle code is not found in map", exception.getMessage());
+    }
+
+    private static void assertFiledUnderPrivateSection(final MaterialAdded materialAdded, final String receivedFileType) {
+        assertThat(materialAdded.getSectionCode(), is("PSJH"));
+        assertThat(materialAdded.getDocumentType(), is("Private section - Judges & HMCTS"));
+        assertThat(materialAdded.getDocumentTypeId(), is("d2d2d2d2-2222-4222-8222-222222222222"));
+        assertThat(materialAdded.getDocumentCategory(), is(DEFENDANT_LEVEL.toString()));
+        assertThat(materialAdded.getMaterial().getDocumentType(), is("Private section - Judges & HMCTS"));
+        assertThat(materialAdded.getMaterial().getFileType(), is(receivedFileType));
+    }
+
+    private static MigratedMaterial migratedMaterialWithFileType(final String fileType, final String azureLocation) {
+        return MigratedMaterial.migratedMaterial()
+                .withValuesFrom(createMigratedMaterials(1, "pdf").get(0))
+                .withFileType(fileType)
+                .withAzureLocation(azureLocation)
+                .build();
+    }
+
+    private List<MaterialAdded> receiveMaterials(final String sourceSystemName, final List<MigratedMaterial> materials,
+                                                 final Map<String, ImmutablePair<String, String>> sections,
+                                                 final List<DocumentTypeAccessReferenceData> documentTypeAccess) {
+        final String identifier = SOURCE_SYSTEM_LIBRA.equals(sourceSystemName) ? SOURCE_SYSTEM_LIBRA_IDENTIFIER : SOURCE_SYSTEM_XHIBIT_IDENDIFIER;
+        final MigratedCaseDetails migCaseDetails = buildMigratedCaseDetails("MALE", "YYYY", W.name(), null, null, null, null, sourceSystem(sourceSystemName, identifier));
+        prosecutionWithReferenceData = new ProsecutionWithReferenceData(buildProsecution(migCaseDetails));
+
+        return migratedCaseFileAggregate.receiveMigratedCaseFile(new CaseProcessingArgs(
+                        buildReceiveMigratedCaseFile(migCaseDetails, materials), prosecutionWithReferenceData,
+                        List.of(caseRefDataEnricher), List.of(defendantRefDataEnricher),
+                        referenceDataQueryService, sections,
+                        documentTypeAccess, List.of(migratedHearingRefDataEnricher)))
+                .filter(MaterialAdded.class::isInstance)
+                .map(MaterialAdded.class::cast)
+                .toList();
     }
 
     @Test
