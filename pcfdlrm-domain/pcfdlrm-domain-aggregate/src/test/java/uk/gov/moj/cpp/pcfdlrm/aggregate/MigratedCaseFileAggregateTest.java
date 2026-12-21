@@ -412,6 +412,17 @@ class MigratedCaseFileAggregateTest {
         assertThat(materialsAdded.get(0).getDocumentType(), is(section));
     }
 
+    // 0 and 18 (DD-34174) are PSJH rows in LibraSectionCodes; 4000 is in no table and takes the fallback.
+    @Test
+    void shouldFileLibraCodeNotInTableUnderPrivateSection() {
+        final List<MaterialAdded> materialsAdded = receiveMaterials(SOURCE_SYSTEM_LIBRA,
+                List.of(migratedMaterialWithFileType("4000", "azure/unknown.pdf")),
+                getSections(), getDocumentMetadataReferenceDataList());
+
+        assertThat(materialsAdded, hasSize(1));
+        assertFiledUnderPrivateSection(materialsAdded.get(0), "4000");
+    }
+
     @Test
     void shouldFileLibraTableCodeUnderPrivateSectionWhenSectionMissingFromReferenceData() {
         final List<MaterialAdded> materialsAdded = receiveMaterials(SOURCE_SYSTEM_LIBRA,
