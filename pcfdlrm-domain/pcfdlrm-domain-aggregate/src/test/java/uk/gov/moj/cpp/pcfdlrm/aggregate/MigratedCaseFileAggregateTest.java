@@ -55,6 +55,7 @@ import static uk.gov.moj.cpp.pcfdlrm.builder.TestConstants.SOURCE_SYSTEM_XHIBIT_
 import static uk.gov.moj.cpp.pcfdlrm.test.FixtureLoader.fixture;
 import static uk.gov.moj.cpp.pcfdlrm.test.WholePayloadMatcher.matchesWholePayload;
 import static uk.gov.moj.cpp.pcfdlrm.validation.ProblemCode.COURTROOM_ID_INVALID;
+import static uk.gov.moj.cpp.prosecution.casefile.dlrm.json.schemas.DocumentCategoryLevel.CASE_LEVEL;
 import static uk.gov.moj.cpp.prosecution.casefile.dlrm.json.schemas.DocumentCategoryLevel.DEFENDANT_LEVEL;
 import static uk.gov.moj.cpp.prosecution.casefile.dlrm.json.schemas.Language.W;
 import static uk.gov.moj.cpp.prosecution.casefile.dlrm.migrated.json.schemas.MigratedDefendant.migratedDefendant;
@@ -104,6 +105,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -357,6 +359,59 @@ class MigratedCaseFileAggregateTest {
         final MigratedCaseFileAggregate.NotYetImplementedException exception = assertThrows(MigratedCaseFileAggregate.NotYetImplementedException.class,
                 () -> receiveMaterials(SOURCE_SYSTEM_XHIBIT, materials, sectionsWithout99, documentTypeAccess));
         assertEquals("File type matching cps bundle code is not found in map", exception.getMessage());
+    }
+
+    // DD-44070: LIBRA codes from 1001 onward are mapped by LibraSectionCodes, not parent bundle.
+    @ParameterizedTest(name = "LIBRA fileType {0} -> {1}")
+    @CsvSource({
+            "1006, CS, Case Summary",
+            "1007, KWS, Key witness Statements",
+            "1008, WS, Witness Statements",
+            "1009, KE, Key Exhibits",
+            "1010, TAI, Transcripts ABE interviews"})
+    void shouldFileLibraMaterialUnderItsTableSection(final String fileType, final String sectionCode, final String section) {
+        final UUID documentTypeId = UUID.nameUUIDFromBytes(sectionCode.getBytes(StandardCharsets.UTF_8));
+        final List<DocumentTypeAccessReferenceData> documentTypeAccess = List.of(
+                getDocumentMetadataReferenceDataList().get(0),
+                new DocumentTypeAccessReferenceData(false, null, "Case level", documentTypeId, section, sectionCode, null, null, null));
+
+        final List<MaterialAdded> materialsAdded = receiveMaterials(SOURCE_SYSTEM_LIBRA,
+                List.of(migratedMaterialWithFileType(fileType, "azure/" + fileType + ".pdf")),
+                getSections(), documentTypeAccess);
+
+        assertThat(materialsAdded, hasSize(1));
+        final MaterialAdded materialAdded = materialsAdded.get(0);
+        assertThat(materialAdded.getSectionCode(), is(sectionCode));
+        assertThat(materialAdded.getDocumentType(), is(section));
+        assertThat(materialAdded.getDocumentTypeId(), is(documentTypeId.toString()));
+        assertThat(materialAdded.getDocumentCategory(), is(CASE_LEVEL.toString()));
+        assertThat(materialAdded.getMaterial().getFileType(), is(fileType));
+    }
+
+    @Test
+    void shouldResolveLibraMaterialFromTableNotParentBundle() {
+        final List<DocumentTypeAccessReferenceData> documentTypeAccess = List.of(
+                getDocumentMetadataReferenceDataList().get(0),
+                new DocumentTypeAccessReferenceData(false, null, "Case level",
+                        UUID.fromString("e3e3e3e3-3333-4333-8333-333333333333"), "Witness Statements", "WS", null, null, null));
+
+        final List<MaterialAdded> materialsAdded = receiveMaterials(SOURCE_SYSTEM_LIBRA,
+                List.of(migratedMaterialWithFileType("3", "azure/mapped.pdf")),
+                Map.of(), documentTypeAccess);
+
+        assertThat(materialsAdded, hasSize(1));
+        assertThat(materialsAdded.get(0).getSectionCode(), is("WS"));
+        assertThat(materialsAdded.get(0).getDocumentType(), is("Witness Statements"));
+    }
+
+    @Test
+    void shouldFileLibraTableCodeUnderPrivateSectionWhenSectionMissingFromReferenceData() {
+        final List<MaterialAdded> materialsAdded = receiveMaterials(SOURCE_SYSTEM_LIBRA,
+                List.of(migratedMaterialWithFileType("1006", "azure/case-summary.pdf")),
+                getSections(), getDocumentMetadataReferenceDataList());
+
+        assertThat(materialsAdded, hasSize(1));
+        assertFiledUnderPrivateSection(materialsAdded.get(0), "1006");
     }
 
     private static void assertFiledUnderPrivateSection(final MaterialAdded materialAdded, final String receivedFileType) {

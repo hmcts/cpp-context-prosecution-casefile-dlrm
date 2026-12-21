@@ -509,6 +509,210 @@
           }
         ]
       }
+    },
+    {
+      "id": "460f8154-c002-11e8-a355-529269fb1459",
+      "section": "Case Summary",
+      "documentCategory": "Case level",
+      "sectionCode": "CS",
+      "actionRequired": false,
+      "validFrom": "1983-05-13",
+      "validTo": "2022-05-13",
+      "courtDocumentTypeRBAC": {
+        "readUserGroups": [
+          {
+            "cppGroup": {
+              "id": "ff9fb2c8-2738-4d77-87e5-56b5781b4113",
+              "groupName": "Legal Advisors"
+            },
+            "validFrom": "1983-05-13",
+            "validTo": "2022-05-13"
+          }
+        ],
+        "uploadUserGroups": [
+          {
+            "cppGroup": {
+              "id": "ff9fb2c8-2738-4d77-87e5-56b5781b4113",
+              "groupName": "Court Admin"
+            },
+            "validFrom": "1983-05-13",
+            "validTo": "2022-05-13"
+          }
+        ],
+        "downloadUserGroups": [
+          {
+            "cppGroup": {
+              "id": "ff9fb2c8-2738-4d77-87e5-56b5781b4113",
+              "groupName": "Crown Court Clerk"
+            },
+            "validFrom": "1983-05-13",
+            "validTo": "2022-05-13"
+          }
+        ],
+        "deleteUserGroups": [
+          {
+            "cppGroup": {
+              "id": "ff9fb2c8-2738-4d77-87e5-56b5781b4113",
+              "groupName": "Listing Officer"
+            },
+            "validFrom": "1983-05-13",
+            "validTo": "2022-05-13"
+          }
+        ]
+      }
+    },
+    {
+      "id": "460f851e-c002-11e8-a355-529269fb1459",
+      "section": "Key witness Statements",
+      "documentCategory": "Case level",
+      "sectionCode": "KWS",
+      "actionRequired": false,
+      "validFrom": "1983-05-13",
+      "validTo": "2022-05-13",
+      "courtDocumentTypeRBAC": {
+        "readUserGroups": [
+          {
+            "cppGroup": {
+              "id": "ff9fb2c8-2738-4d77-87e5-56b5781b4113",
+              "groupName": "Legal Advisors"
+            },
+            "validFrom": "1983-05-13",
+            "validTo": "2022-05-13"
+          }
+        ],
+        "uploadUserGroups": [
+          {
+            "cppGroup": {
+              "id": "ff9fb2c8-2738-4d77-87e5-56b5781b4113",
+              "groupName": "Court Admin"
+            },
+            "validFrom": "1983-05-13",
+            "validTo": "2022-05-13"
+          }
+        ],
+        "downloadUserGroups": [
+          {
+            "cppGroup": {
+              "id": "ff9fb2c8-2738-4d77-87e5-56b5781b4113",
+              "groupName": "Crown Court Clerk"
+            },
+            "validFrom": "1983-05-13",
+            "validTo": "2022-05-13"
+          }
+        ],
+        "deleteUserGroups": [
+          {
+            "cppGroup": {
+              "id": "ff9fb2c8-2738-4d77-87e5-56b5781b4113",
+              "groupName": "Listing Officer"
+            },
+            "validFrom": "1983-05-13",
+            "validTo": "2022-05-13"
+          }
+        ]
+      }
+    },
+    {
+      "id": "460f8c80-c002-11e8-a355-529269fb1459",
+      "section": "Key Exhibits",
+      "documentCategory": "Case level",
+      "sectionCode": "KE",
+      "actionRequired": false,
+      "validFrom": "1983-05-13",
+      "validTo": "2022-05-13",
+      "courtDocumentTypeRBAC": {
+        "readUserGroups": [
+          {
+            "cppGroup": {
+              "id": "ff9fb2c8-2738-4d77-87e5-56b5781b4113",
+              "groupName": "Legal Advisors"
+            },
+            "validFrom": "1983-05-13",
+            "validTo": "2022-05-13"
+          }
+        ],
+        "uploadUserGroups": [
+          {
+            "cppGroup": {
+              "id": "ff9fb2c8-2738-4d77-87e5-56b5781b4113",
+              "groupName": "Court Admin"
+            },
+            "validFrom": "1983-05-13",
+            "validTo": "2022-05-13"
+          }
+        ],
+        "downloadUserGroups": [
+          {
+            "cppGroup": {
+              "id": "ff9fb2c8-2738-4d77-87e5-56b5781b4113",
+              "groupName": "Crown Court Clerk"
+            },
+            "validFrom": "1983-05-13",
+            "validTo": "2022-05-13"
+          }
+        ],
+        "deleteUserGroups": [
+          {
+            "cppGroup": {
+              "id": "ff9fb2c8-2738-4d77-87e5-56b5781b4113",
+              "groupName": "Listing Officer"
+            },
+            "validFrom": "1983-05-13",
+            "validTo": "2022-05-13"
+          }
+        ]
+      }
+    },
+    {
+      "id": "460f937e-c002-11e8-a355-529269fb1459",
+      "section": "Transcripts ABE interviews",
+      "documentCategory": "Case level",
+      "sectionCode": "TAI",
+      "actionRequired": false,
+      "validFrom": "1983-05-13",
+      "validTo": "2022-05-13",
+      "courtDocumentTypeRBAC": {
+        "readUserGroups": [
+          {
+            "cppGroup": {
+              "id": "ff9fb2c8-2738-4d77-87e5-56b5781b4113",
+              "groupName": "Legal Advisors"
+            },
+            "validFrom": "1983-05-13",
+            "validTo": "2022-05-13"
+          }
+        ],
+        "uploadUserGroups": [
+          {
+            "cppGroup": {
+              "id": "ff9fb2c8-2738-4d77-87e5-56b5781b4113",
+              "groupName": "Court Admin"
+            },
+            "validFrom": "1983-05-13",
+            "validTo": "2022-05-13"
+          }
+        ],
+        "downloadUserGroups": [
+          {
+            "cppGroup": {
+              "id": "ff9fb2c8-2738-4d77-87e5-56b5781b4113",
+              "groupName": "Crown Court Clerk"
+            },
+            "validFrom": "1983-05-13",
+            "validTo": "2022-05-13"
+          }
+        ],
+        "deleteUserGroups": [
+          {
+            "cppGroup": {
+              "id": "ff9fb2c8-2738-4d77-87e5-56b5781b4113",
+              "groupName": "Listing Officer"
+            },
+            "validFrom": "1983-05-13",
+            "validTo": "2022-05-13"
+          }
+        ]
+      }
     }
   ]
 }

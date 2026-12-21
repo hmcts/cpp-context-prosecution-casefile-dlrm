@@ -35,6 +35,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -64,23 +65,33 @@ class ReceiveMigratedCaseFileIT {
 
     private final AddMaterialHelper addMaterialHelper = new AddMaterialHelper();
 
-    // DD-43463: accepted LIBRA bundle codes and their STE reference-data level.
-    private static final Map<String, String> LIBRA_BUNDLE_LEVELS = Map.of(
-            "1", "Defendant level",
-            "2", "Defendant level",
-            "3", "Case level",
-            "6", "Defendant level",
-            "8", "Case level",
-            "99", "Defendant level");
+    // DD-43463: accepted LIBRA bundle codes and their STE reference-data level. DD-44070: 1006-1010.
+    private static final Map<String, String> LIBRA_BUNDLE_LEVELS = Map.ofEntries(
+            Map.entry("1", "Defendant level"),
+            Map.entry("2", "Defendant level"),
+            Map.entry("3", "Case level"),
+            Map.entry("6", "Defendant level"),
+            Map.entry("8", "Case level"),
+            Map.entry("99", "Defendant level"),
+            Map.entry("1006", "Case level"),
+            Map.entry("1007", "Case level"),
+            Map.entry("1008", "Case level"),
+            Map.entry("1009", "Case level"),
+            Map.entry("1010", "Case level"));
 
     // documentTypeId of each accepted LIBRA bundle's section in the reference-data stubs.
-    private static final Map<String, String> LIBRA_BUNDLE_DOCUMENT_TYPE_IDS = Map.of(
-            "1", "460f6f7a-c002-11e8-a355-529269fb1662",
-            "2", "540f6f7a-c002-11e9-a355-529269fb1662",
-            "3", "530f6f7a-c002-11e9-a355-529269fb1662",
-            "6", "550f6f7a-c002-11e9-a355-529269fb1662",
-            "8", "530f6f7a-c002-11e9-a355-529269fb1662",
-            "99", "520f6f7a-c002-11e9-a355-529269fb1662");
+    private static final Map<String, String> LIBRA_BUNDLE_DOCUMENT_TYPE_IDS = Map.ofEntries(
+            Map.entry("1", "460f6f7a-c002-11e8-a355-529269fb1662"),
+            Map.entry("2", "540f6f7a-c002-11e9-a355-529269fb1662"),
+            Map.entry("3", "530f6f7a-c002-11e9-a355-529269fb1662"),
+            Map.entry("6", "550f6f7a-c002-11e9-a355-529269fb1662"),
+            Map.entry("8", "530f6f7a-c002-11e9-a355-529269fb1662"),
+            Map.entry("99", "520f6f7a-c002-11e9-a355-529269fb1662"),
+            Map.entry("1006", "460f8154-c002-11e8-a355-529269fb1459"),
+            Map.entry("1007", "460f851e-c002-11e8-a355-529269fb1459"),
+            Map.entry("1008", "530f6f7a-c002-11e9-a355-529269fb1662"),
+            Map.entry("1009", "460f8c80-c002-11e8-a355-529269fb1459"),
+            Map.entry("1010", "460f937e-c002-11e8-a355-529269fb1459"));
 
     // documentTypeId of "Private section - Judges & HMCTS" (PSJH) in the reference-data stubs.
     private static final String PRIVATE_SECTION_DOCUMENT_TYPE_ID = "520f6f7a-c002-11e9-a355-529269fb1662";
@@ -246,7 +257,7 @@ class ReceiveMigratedCaseFileIT {
 
     // Every accepted LIBRA bundle is matched against reference data and reaches Progression as an
     // add-court-document on accept, with its reference-data document type and level. Reuses the XHIBIT allocation-decision payload with the source system and
-    // materials swapped; upload locations 25-30 are unique across the run.
+    // materials swapped; upload locations 25-30 and 36 onward are unique across the run.
     @Test
     void shouldSendEveryAcceptedLibraBundleForCourtDocumentOnAccept() {
         final String submissionId = UUID.randomUUID().toString();
@@ -542,11 +553,14 @@ class ReceiveMigratedCaseFileIT {
     private static String withLibraMaterials(final String payload) {
         final JsonObject receiveMigratedCaseFile = JsonObjects.createReader(new StringReader(payload)).readObject();
         final JsonArrayBuilder materials = JsonObjects.createArrayBuilder();
-        int uploadIndex = 25;
-        for (final String bundle : LIBRA_BUNDLE_LEVELS.keySet().stream().sorted().toList()) {
+        // Locations 25-30 for the DD-43463 bundles; 31-35 are taken, so the LIBRA table codes (1001+) start at 36.
+        int bundleUploadIndex = 25;
+        int tableCodeUploadIndex = 36;
+        for (final String bundle : LIBRA_BUNDLE_LEVELS.keySet().stream().sorted(Comparator.comparingInt(Integer::parseInt)).toList()) {
+            final int uploadIndex = Integer.parseInt(bundle) < 1000 ? bundleUploadIndex++ : tableCodeUploadIndex++;
             materials.add(createObjectBuilder()
                     .add("id", randomUUID().toString())
-                    .add("azureLocation", "http://inazure/secrets/" + uploadIndex++)
+                    .add("azureLocation", "http://inazure/secrets/" + uploadIndex)
                     .add("fileName", "bundle-" + bundle + ".pdf")
                     .add("fileType", bundle)
                     .add("documentType", 2));
