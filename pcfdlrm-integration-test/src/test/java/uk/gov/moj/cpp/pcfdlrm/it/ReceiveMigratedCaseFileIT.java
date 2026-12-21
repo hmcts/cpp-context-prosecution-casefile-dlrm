@@ -65,7 +65,7 @@ class ReceiveMigratedCaseFileIT {
 
     private final AddMaterialHelper addMaterialHelper = new AddMaterialHelper();
 
-    // DD-43463: accepted LIBRA bundle codes and their STE reference-data level. DD-44070: 1006-1010.
+    // DD-43463: accepted LIBRA bundle codes and their STE reference-data level. DD-44070: 1006-1010. DD-44071: 1001-1005.
     private static final Map<String, String> LIBRA_BUNDLE_LEVELS = Map.ofEntries(
             Map.entry("1", "Defendant level"),
             Map.entry("2", "Defendant level"),
@@ -73,6 +73,11 @@ class ReceiveMigratedCaseFileIT {
             Map.entry("6", "Defendant level"),
             Map.entry("8", "Case level"),
             Map.entry("99", "Defendant level"),
+            Map.entry("1001", "Case level"),
+            Map.entry("1002", "Case level"),
+            Map.entry("1003", "Case level"),
+            Map.entry("1004", "Case level"),
+            Map.entry("1005", "Case level"),
             Map.entry("1006", "Case level"),
             Map.entry("1007", "Case level"),
             Map.entry("1008", "Case level"),
@@ -87,6 +92,11 @@ class ReceiveMigratedCaseFileIT {
             Map.entry("6", "550f6f7a-c002-11e9-a355-529269fb1662"),
             Map.entry("8", "530f6f7a-c002-11e9-a355-529269fb1662"),
             Map.entry("99", "520f6f7a-c002-11e9-a355-529269fb1662"),
+            Map.entry("1001", "460f95d6-c002-11e8-a355-529269fb1459"),
+            Map.entry("1002", "6b9df1fb-7bce-4e33-88dd-db91f75adeb8"),
+            Map.entry("1003", "460faa26-c002-11e8-a355-529269fb1459"),
+            Map.entry("1004", "460fa0da-c002-11e8-a355-529269fb1459"),
+            Map.entry("1005", "f471eb51-614c-4447-bd8d-28f9c2815c9e"),
             Map.entry("1006", "460f8154-c002-11e8-a355-529269fb1459"),
             Map.entry("1007", "460f851e-c002-11e8-a355-529269fb1459"),
             Map.entry("1008", "530f6f7a-c002-11e9-a355-529269fb1662"),

@@ -361,9 +361,14 @@ class MigratedCaseFileAggregateTest {
         assertEquals("File type matching cps bundle code is not found in map", exception.getMessage());
     }
 
-    // DD-44070: LIBRA codes from 1001 onward are mapped by LibraSectionCodes, not parent bundle.
+    // DD-44070, DD-44071: LIBRA codes from 1001 onward are mapped by LibraSectionCodes, not parent bundle.
     @ParameterizedTest(name = "LIBRA fileType {0} -> {1}")
     @CsvSource({
+            "1001, SFR, Streamlined Forensic reports",
+            "1002, CM, Case Management",
+            "1003, WI, Witness Information",
+            "1004, TD, Trial Documents",
+            "1005, END, Electronic Notifications",
             "1006, CS, Case Summary",
             "1007, KWS, Key witness Statements",
             "1008, WS, Witness Statements",

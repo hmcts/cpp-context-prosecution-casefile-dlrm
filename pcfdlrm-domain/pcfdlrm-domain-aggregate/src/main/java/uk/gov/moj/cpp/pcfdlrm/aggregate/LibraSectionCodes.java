@@ -37,6 +37,12 @@ final class LibraSectionCodes {
             Map.entry("21", PRIVATE_SECTION),
             Map.entry("22", PRIVATE_SECTION),
             Map.entry("99", PRIVATE_SECTION),
+            // DD-44071
+            Map.entry("1001", "SFR"),
+            Map.entry("1002", "CM"),
+            Map.entry("1003", "WI"),
+            Map.entry("1004", "TD"),
+            Map.entry("1005", "END"),
             // DD-44070
             Map.entry("1006", "CS"),
             Map.entry("1007", "KWS"),
