@@ -675,23 +675,29 @@ public class MigratedCaseFileAggregate implements Aggregate {
         }
     }
 
-    // A material is filed under its bundle code's section. An unmapped LIBRA material goes to the
-    // private section for Judges and HMCTS (PSJH) instead of failing the case.
+    // An XHIBIT material is filed under its parent-bundle section. A LIBRA material is filed under its
+    // LibraSectionCodes section (ADR-DD-44070); an unmapped LIBRA code, or one whose section is not in
+    // reference data, goes to the private section for Judges and HMCTS (PSJH) instead of failing the case.
     private ImmutablePair<String, String> sectionFor(final MigratedMaterial migratedMaterial,
                                                      final Map<String, ImmutablePair<String, String>> sections,
                                                      final List<DocumentTypeAccessReferenceData> documentTypeAccessList,
                                                      final boolean libra) {
-        final ImmutablePair<String, String> mappedSection = sections.get(migratedMaterial.getFileType());
-        if (Objects.nonNull(mappedSection)) {
-            return mappedSection;
+        if (!libra) {
+            return Optional.ofNullable(sections.get(migratedMaterial.getFileType()))
+                    .orElseThrow(() -> new NotYetImplementedException("File type matching cps bundle code is not found in map"));
         }
-        final Optional<ImmutablePair<String, String>> privateSection = libra
-                ? documentTypeAccessList.stream()
-                        .filter(documentTypeAccess -> PRIVATE_SECTION_CODE.equals(documentTypeAccess.getSectionCode()))
-                        .findFirst()
-                        .map(documentTypeAccess -> ImmutablePair.of(documentTypeAccess.getSectionCode(), documentTypeAccess.getSection()))
-                : Optional.empty();
-        return privateSection.orElseThrow(() -> new NotYetImplementedException("File type matching cps bundle code is not found in map"));
+        return LibraSectionCodes.sectionCodeFor(migratedMaterial.getFileType())
+                .flatMap(sectionCode -> sectionWithCode(sectionCode, documentTypeAccessList))
+                .or(() -> sectionWithCode(PRIVATE_SECTION_CODE, documentTypeAccessList))
+                .orElseThrow(() -> new NotYetImplementedException("File type matching cps bundle code is not found in map"));
+    }
+
+    private static Optional<ImmutablePair<String, String>> sectionWithCode(final String sectionCode,
+                                                                           final List<DocumentTypeAccessReferenceData> documentTypeAccessList) {
+        return documentTypeAccessList.stream()
+                .filter(documentTypeAccess -> sectionCode.equals(documentTypeAccess.getSectionCode()))
+                .findFirst()
+                .map(documentTypeAccess -> ImmutablePair.of(documentTypeAccess.getSectionCode(), documentTypeAccess.getSection()));
     }
 
     public Stream<Object> acceptMigratedCase() {
