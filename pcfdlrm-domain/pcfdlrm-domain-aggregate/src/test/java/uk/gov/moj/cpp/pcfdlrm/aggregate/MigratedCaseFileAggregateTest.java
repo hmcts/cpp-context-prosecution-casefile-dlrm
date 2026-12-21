@@ -98,6 +98,7 @@ import uk.gov.moj.cps.prosecution.casefile.dlrm.domain.event.MaterialReadyForCou
 import uk.gov.moj.cps.prosecution.casefile.dlrm.domain.event.MigratedCaseFileProcessed;
 import uk.gov.moj.cps.prosecution.casefile.dlrm.domain.event.MigratedCaseNotFoundInAutomation;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -105,7 +106,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -393,20 +393,23 @@ class MigratedCaseFileAggregateTest {
         assertThat(materialAdded.getMaterial().getFileType(), is(fileType));
     }
 
-    @Test
-    void shouldResolveLibraMaterialFromTableNotParentBundle() {
+    // Existing LIBRA codes resolve from LibraSectionCodes with no parent-bundle map.
+    @ParameterizedTest(name = "LIBRA fileType {0} -> {1} without parent bundle")
+    @CsvSource({"1, IDPC", "2, MCEB", "3, WS", "6, UM", "8, WS", "9, EX"})
+    void shouldResolveLibraMaterialFromTableNotParentBundle(final String fileType, final String sectionCode) {
+        final String section = sectionCode + " section";
         final List<DocumentTypeAccessReferenceData> documentTypeAccess = List.of(
                 getDocumentMetadataReferenceDataList().get(0),
                 new DocumentTypeAccessReferenceData(false, null, "Case level",
-                        UUID.fromString("e3e3e3e3-3333-4333-8333-333333333333"), "Witness Statements", "WS", null, null, null));
+                        UUID.nameUUIDFromBytes(sectionCode.getBytes(StandardCharsets.UTF_8)), section, sectionCode, null, null, null));
 
         final List<MaterialAdded> materialsAdded = receiveMaterials(SOURCE_SYSTEM_LIBRA,
-                List.of(migratedMaterialWithFileType("3", "azure/mapped.pdf")),
+                List.of(migratedMaterialWithFileType(fileType, "azure/mapped-" + fileType + ".pdf")),
                 Map.of(), documentTypeAccess);
 
         assertThat(materialsAdded, hasSize(1));
-        assertThat(materialsAdded.get(0).getSectionCode(), is("WS"));
-        assertThat(materialsAdded.get(0).getDocumentType(), is("Witness Statements"));
+        assertThat(materialsAdded.get(0).getSectionCode(), is(sectionCode));
+        assertThat(materialsAdded.get(0).getDocumentType(), is(section));
     }
 
     @Test

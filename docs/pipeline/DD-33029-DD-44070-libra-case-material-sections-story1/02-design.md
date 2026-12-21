@@ -35,7 +35,8 @@ does (step 2.3).
 
 - **Unit, `MigratedCaseFileAggregateTest`:**
   - LIBRA `1006`-`1010` → CS, KWS, WS, KE, TAI with their `documentTypeId` and Case level (parameterised).
-  - LIBRA `3` resolves to WS with an **empty** `sections` map, proving parent bundle is not used for LIBRA.
+  - LIBRA `1, 2, 3, 6, 8, 9` resolve to IDPC, MCEB, WS, UM, WS, EX with an **empty** `sections` map, proving parent
+    bundle is not used for LIBRA (parameterised).
   - LIBRA table code whose section is missing from document type access → PSJH.
   - Existing DD-34174 and XHIBIT tests stay green unchanged.
 - **IT, `ReceiveMigratedCaseFileIT.shouldSendEveryAcceptedLibraBundleForCourtDocumentOnAccept`:** add

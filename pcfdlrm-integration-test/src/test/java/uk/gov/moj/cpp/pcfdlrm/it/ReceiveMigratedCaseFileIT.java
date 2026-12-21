@@ -267,7 +267,8 @@ class ReceiveMigratedCaseFileIT {
 
     // Every accepted LIBRA bundle is matched against reference data and reaches Progression as an
     // add-court-document on accept, with its reference-data document type and level. Reuses the XHIBIT allocation-decision payload with the source system and
-    // materials swapped; upload locations 25-30 and 36 onward are unique across the run.
+    // materials swapped; upload locations 25-30 and 36-45 are not used by any other test (verifyUploadMaterialCalled
+    // matches by substring, so "3"/"4" also match 30-45).
     @Test
     void shouldSendEveryAcceptedLibraBundleForCourtDocumentOnAccept() {
         final String submissionId = UUID.randomUUID().toString();
