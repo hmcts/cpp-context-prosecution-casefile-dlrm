@@ -76,6 +76,7 @@ public class ProsecutionCaseFileMigratedDefendantToCCDefendantConverter implemen
                                     .withCroNumber(defendant.getCroNumber())
                                     .withProsecutionAuthorityReference(defendant.getProsecutorDefendantReference())
                                     .withProsecutionCaseId(paramsVO.getCaseId())
+                                    .withNumberOfPreviousConvictionsCited(defendant.getNumPreviousConvictions())
                                     .withLegalEntityDefendant(prosecutionMigrationCaseFileToCCLegalEntityDefendantConverter.convert(defendant))
                                     .withAssociatedPersons(defendant.getIndividual() != null ? buildAssociatedPersons(defendant.getIndividual().getParentGuardianInformation(), paramsVO.getReferenceDataVO()) : null);
 
@@ -144,9 +145,10 @@ public class ProsecutionCaseFileMigratedDefendantToCCDefendantConverter implemen
                     });
         }
 
-        if (parentGuardianInformation.getObservedEthnicity() != null) {
+        if (parentGuardianInformation.getPersonalInformation() != null && parentGuardianInformation.getPersonalInformation().getObservedEthnicity() != null) {
+            final String observedEthnicity = parentGuardianInformation.getPersonalInformation().getObservedEthnicity().toString();
             referenceDataVO.getObservedEthnicityReferenceData().stream()
-                    .filter(observedEthnicityReferenceData -> observedEthnicityReferenceData.getEthnicityCode().equalsIgnoreCase(parentGuardianInformation.getObservedEthnicity()))
+                    .filter(observedEthnicityReferenceData -> observedEthnicityReferenceData.getEthnicityCode().equalsIgnoreCase(observedEthnicity))
                     .findAny().ifPresent(observedEthnicityReferenceDataPG -> {
                         ethnicityBuiler.withObservedEthnicityId(observedEthnicityReferenceDataPG.getId());
                         ethnicityBuiler.withObservedEthnicityCode(observedEthnicityReferenceDataPG.getEthnicityCode());
