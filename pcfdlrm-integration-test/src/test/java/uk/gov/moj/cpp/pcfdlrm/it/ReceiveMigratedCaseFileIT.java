@@ -3,7 +3,6 @@ package uk.gov.moj.cpp.pcfdlrm.it;
 
 import static java.util.UUID.randomUUID;
 import static uk.gov.justice.services.messaging.JsonObjects.createObjectBuilder;
-import static org.apache.commons.lang3.RandomStringUtils.randomAlphanumeric;
 import static org.apache.openejb.config.QuickJarsTxtParser.FILE_NAME;
 import static uk.gov.justice.services.messaging.Envelope.metadataBuilder;
 
@@ -41,6 +40,7 @@ import java.util.stream.Stream;
 
 import jakarta.json.JsonObject;
 
+import org.apache.commons.lang3.RandomStringUtils;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -49,11 +49,12 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 class ReceiveMigratedCaseFileIT {
-
     private static final String NO_MATCHING_DEFENDANTS_WITH_HEARINGS_FOUND_FOR_HEARING = "No matching defendants with hearings found for the hearing";
+
     private static final String COURT_RECORD_SHEET_NOT_PDF = "Court Record Sheet must be a PDF file";
 
     private final ReceiveMigratedCaseFileHelper receiveMigratedCaseFileHelper = new ReceiveMigratedCaseFileHelper();
+
     private final AddMaterialHelper addMaterialHelper = new AddMaterialHelper();
 
     @BeforeAll
@@ -90,7 +91,6 @@ class ReceiveMigratedCaseFileIT {
         receiveMigratedCaseFileHelper.receiveMigratedCaseFile(staticPayLoad);
         receiveMigratedCaseFileHelper.verifyReceiveMigratedCaseFileForMultipleMaterial(addMaterialHelper, submissionId, filePathIndex, fileType);
     }
-
 
     @Test
     void receiveMigratedCaseFileWhenXhibitMaterialIsNotPdf() {
@@ -145,10 +145,6 @@ class ReceiveMigratedCaseFileIT {
 
     }
 
-    private static void stubWireMocks() {
-        stubGetDocumentsTypeAccess("stub-data/referencedata.get-all-document-type-access.json");
-    }
-
     @ParameterizedTest
     @CsvSource({"true, 15", "false, 16"})
     void shouldReceiveMigratedCaseFileWithRetrialIndicator(boolean retrialIndicator, String index) {
@@ -160,7 +156,7 @@ class ReceiveMigratedCaseFileIT {
 
         final String materialId = randomUUID().toString();
 
-        final String caseUrn = randomAlphanumeric(10);
+        final String caseUrn = RandomStringUtils.secure().nextAlphanumeric(10);
 
         final String staticPayLoad = getStringFromResource("command-json/pcfdlrm.command.receive-migrated-case-file-retrail-indicator-"+retrialIndicator+".json")
                 .replace("SUBMISSION_ID", submissionId)
@@ -177,15 +173,18 @@ class ReceiveMigratedCaseFileIT {
 
         addMaterialHelper.sendMessage(materialAddedToMaterialContextPayload.metadata().name(), materialAddedToMaterialContextPayload);
 
-        receiveMigratedCaseFileHelper.verifyCourtProceedingsForCaseCreationHasBeenInitiated(caseUrn, retrialIndicator,0);
+        receiveMigratedCaseFileHelper.verifyCourtProceedingsForCaseCreationHasBeenInitiated(caseUrn, retrialIndicator ? "retrial-true" : "retrial-false");
     }
 
+    // DD-43888: the LIBRA row reuses the XHIBIT payload with the source system swapped and its own material
+    // location, as each upload location must be unique across the run.
     @ParameterizedTest
-    @CsvSource({"command-json/pcfdlrm.command.receive-migrated-case-file-with-no-allocation-decision.json, 20, b8c37e33-defd-351c-b91e-1e03e51657da",
-                "command-json/pcfdlrm.command.receive-migrated-case-file-with-allocation-decision.json, 21, b8c37e33-defd-351c-b91e-1e03e51657da",
-                "command-json/pcfdlrm.command.receive-migrated-case-file-with-indictable-allocation-decision.json, 19, 5aaecac5-222b-402d-9047-84803679edac"
+    @CsvSource({"command-json/pcfdlrm.command.receive-migrated-case-file-with-no-allocation-decision.json, 20, allocation-no-decision, XHIBIT",
+                "command-json/pcfdlrm.command.receive-migrated-case-file-with-allocation-decision.json, 21, allocation-with-decision, XHIBIT",
+                "command-json/pcfdlrm.command.receive-migrated-case-file-with-indictable-allocation-decision.json, 19, allocation-with-indictable-decision, XHIBIT",
+                "command-json/pcfdlrm.command.receive-migrated-case-file-with-allocation-decision.json, 24, libra-allocation-with-decision, LIBRA"
     })
-    void shouldSetAllocationDecisionForDifferentScenario(String fileName, String index, String motReasonId) {
+    void shouldSetAllocationDecisionForDifferentScenario(String fileName, String index, String initiateCourtProceedingsFixture, String sourceSystemName) {
 
         final String submissionId = UUID.randomUUID().toString();
 
@@ -195,14 +194,16 @@ class ReceiveMigratedCaseFileIT {
 
         final String materialId = randomUUID().toString();
 
-        final String caseUrn = randomAlphanumeric(10);
+        final String caseUrn = RandomStringUtils.secure().nextAlphanumeric(10);
 
         final String staticPayLoad = getStringFromResource(fileName)
                 .replace("SUBMISSION_ID", submissionId)
                 .replace("CASE_ID", caseId)
                 .replace("CASE_URN", caseUrn)
                 .replace("DEFENDANT_ID", defendantId)
-                .replace("HEARING_DATE", LocalDate.now().plusDays(1).toString());
+                .replace("HEARING_DATE", LocalDate.now().plusDays(1).toString())
+                .replace("\"migrationSourceSystemName\": \"XHIBIT\"", "\"migrationSourceSystemName\": \"" + sourceSystemName + "\"")
+                .replaceAll("http://inazure/secrets/\\d+", "http://inazure/secrets/" + index);
 
         receiveMigratedCaseFileHelper.receiveMigratedCaseFile(staticPayLoad);
 
@@ -212,8 +213,9 @@ class ReceiveMigratedCaseFileIT {
 
         addMaterialHelper.sendMessage(materialAddedToMaterialContextPayload.metadata().name(), materialAddedToMaterialContextPayload);
 
-        receiveMigratedCaseFileHelper.verifyCourtProceedingsForCaseCreationHasBeenInitiatedWithAllocationDecision(caseUrn, motReasonId);
+        receiveMigratedCaseFileHelper.verifyCourtProceedingsForCaseCreationHasBeenInitiatedWithAllocationDecision(caseUrn, initiateCourtProceedingsFixture);
     }
+
     @Test
     void shouldNotSetOffenceCustodyTimeLimitWhenCustodyStatusIsNotCustody() {
 
@@ -225,7 +227,7 @@ class ReceiveMigratedCaseFileIT {
 
         final String materialId = randomUUID().toString();
 
-        final String caseUrn = randomAlphanumeric(10);
+        final String caseUrn = RandomStringUtils.secure().nextAlphanumeric(10);
 
         final String offenceId = "550e8400-e29b-41d4-a716-446655440206";
 
@@ -259,26 +261,43 @@ class ReceiveMigratedCaseFileIT {
         receiveMigratedCaseFileHelper.verifyCaseProcessed(addMaterialHelper, submissionId, NO_MATCHING_DEFENDANTS_WITH_HEARINGS_FOUND_FOR_HEARING);
     }
 
-    @Test
-    void receiveMigratedCaseFileWithoutMaterial() {
+    // A future defendant date of birth is cleared, so the request sent to progression matches the same fixture.
+    @ParameterizedTest
+    @CsvSource({
+            "command-json/pcfdlrm.command.receive-migrated-case-file-xhibit-no-material.json, no-material, false",
+            "command-json/pcfdlrm.command.receive-migrated-case-file-libra-journey.json, libra-journey, false",
+            "command-json/pcfdlrm.command.receive-migrated-case-file-libra-indicated-plea.json, libra-indicated-plea, false",
+            "command-json/pcfdlrm.command.receive-migrated-case-file-libra-indicated-guilty-plea.json, libra-indicated-guilty-plea, false",
+            "command-json/pcfdlrm.command.receive-migrated-case-file-xhibit-no-material.json, no-material, true",
+            "command-json/pcfdlrm.command.receive-migrated-case-file-libra-journey.json, libra-journey, true"
+    })
+    void receiveMigratedCaseFileWithoutMaterialInitiatesCourtProceedings(final String commandJson, final String expectedFixture,
+                                                                        final boolean futureDefendantDateOfBirth) {
         final String submissionId = UUID.randomUUID().toString();
         final String caseId = UUID.randomUUID().toString();
-        final String caseUrn = randomAlphanumeric(10);
-        final String staticPayLoad = getStringFromResource("command-json/pcfdlrm.command.receive-migrated-case-file-xhibit-no-material.json")
+        final String caseUrn = RandomStringUtils.secure().nextAlphanumeric(10);
+        final String staticPayLoad = getStringFromResource(commandJson)
                 .replace("SUBMISSION_ID", submissionId)
                 .replace("CASE_ID", caseId)
                 .replace("CASE_URN", caseUrn)
                 .replace("HEARING_DATE", LocalDate.now().plusDays(1).toString());
-        receiveMigratedCaseFileHelper.receiveMigratedCaseFile(staticPayLoad);
-        receiveMigratedCaseFileHelper.verifyCourtProceedingsForCaseCreationHasBeenInitiated(caseUrn, false, 3);
+        final String payload = futureDefendantDateOfBirth ? withDefendantDateOfBirth(staticPayLoad, LocalDate.now().plusYears(1)) : staticPayLoad;
+        receiveMigratedCaseFileHelper.receiveMigratedCaseFile(payload);
+        receiveMigratedCaseFileHelper.verifyCourtProceedingsForCaseCreationHasBeenInitiated(caseUrn, expectedFixture);
     }
 
+    private static String withDefendantDateOfBirth(final String payload, final LocalDate dateOfBirth) {
+        final String dateOfBirthField = "\"dateOfBirth\": \"" + dateOfBirth + "\"";
+        final String updated = payload.replace("\"selfDefinedInformation\": {", "\"selfDefinedInformation\": {" + dateOfBirthField + ",");
+        assertThat(updated, containsString(dateOfBirthField));
+        return updated;
+    }
 
     @Test
     void receiveMigratedCaseFileWithAllHearingsSkipped() {
         final String submissionId = UUID.randomUUID().toString();
         final String caseId = UUID.randomUUID().toString();
-        final String caseUrn = randomAlphanumeric(10);
+        final String caseUrn = RandomStringUtils.secure().nextAlphanumeric(10);
 
         final String payload = getStringFromResource(
                 "command-json/pcfdlrm.command.receive-migrated-case-file-xhibit-all-hearings-skipped.json")
@@ -309,7 +328,7 @@ class ReceiveMigratedCaseFileIT {
         final String payload = getStringFromResource("command-json/pcfdlrm.command.receive-migrated-case-file-xhibit-fd-no-time.json")
                 .replace("SUBMISSION_ID", submissionId)
                 .replace("CASE_ID", caseId)
-                .replace("CASE_URN", randomAlphanumeric(10))
+                .replace("CASE_URN", RandomStringUtils.secure().nextAlphanumeric(10))
                 .replace("HEARING_DATE", hearingDate.toString());
 
         final String expectedUtcTime = LocalDateTime.of(hearingDate, LocalTime.of(10, 0))
@@ -326,7 +345,7 @@ class ReceiveMigratedCaseFileIT {
     void shouldMarkMigratedCaseAsProcessedWhenAcceptingAPreviouslyReceivedCase() {
         final String submissionId = UUID.randomUUID().toString();
         final String caseId = UUID.randomUUID().toString();
-        final String caseUrn = randomAlphanumeric(10);
+        final String caseUrn = RandomStringUtils.secure().nextAlphanumeric(10);
 
         final String receivePayload = getStringFromResource("command-json/pcfdlrm.command.receive-migrated-case-file-xhibit-no-material.json")
                 .replace("SUBMISSION_ID", submissionId)
@@ -335,7 +354,7 @@ class ReceiveMigratedCaseFileIT {
                 .replace("HEARING_DATE", LocalDate.now().plusDays(1).toString());
 
         receiveMigratedCaseFileHelper.receiveMigratedCaseFile(receivePayload);
-        receiveMigratedCaseFileHelper.verifyCourtProceedingsForCaseCreationHasBeenInitiated(caseUrn, false, 3);
+        receiveMigratedCaseFileHelper.verifyCourtProceedingsForCaseCreationHasBeenInitiated(caseUrn, "no-material");
 
         receiveMigratedCaseFileHelper.triggerAcceptMigratedCase(caseId);
 
@@ -349,6 +368,10 @@ class ReceiveMigratedCaseFileIT {
         receiveMigratedCaseFileHelper.triggerAcceptMigratedCase(caseId);
 
         receiveMigratedCaseFileHelper.verifyMigratedCaseNotFoundInAutomation(addMaterialHelper);
+    }
+
+    private static void stubWireMocks() {
+        stubGetDocumentsTypeAccess("stub-data/referencedata.get-all-document-type-access.json");
     }
 
     private JsonEnvelope createMaterialAddedPayload(final String materialId, final String caseId, final String defendantId) {
@@ -387,4 +410,5 @@ class ReceiveMigratedCaseFileIT {
                         .add("isCpsCase", false))
                 .build();
     }
+
 }
