@@ -393,26 +393,29 @@ class MigratedCaseFileAggregateTest {
         assertThat(materialAdded.getMaterial().getFileType(), is(fileType));
     }
 
-    // Existing LIBRA codes resolve from LibraSectionCodes with no parent-bundle map.
-    @ParameterizedTest(name = "LIBRA fileType {0} -> {1} without parent bundle")
+    // LIBRA codes below 1001 are not in LibraSectionCodes: parent bundle decides, and without its row they go to PSJH.
+    @ParameterizedTest(name = "LIBRA fileType {0} -> {1} from parent bundle")
     @CsvSource({"1, IDPC", "2, MCEB", "3, WS", "6, UM", "8, WS", "9, EX"})
-    void shouldResolveLibraMaterialFromTableNotParentBundle(final String fileType, final String sectionCode) {
-        final String section = sectionCode + " section";
+    void shouldResolveExistingLibraCodeFromParentBundle(final String fileType, final String sectionCode) {
+        final String section = getSections().get(fileType).getRight();
         final List<DocumentTypeAccessReferenceData> documentTypeAccess = List.of(
                 getDocumentMetadataReferenceDataList().get(0),
                 new DocumentTypeAccessReferenceData(false, null, "Case level",
                         UUID.nameUUIDFromBytes(sectionCode.getBytes(StandardCharsets.UTF_8)), section, sectionCode, null, null, null));
 
-        final List<MaterialAdded> materialsAdded = receiveMaterials(SOURCE_SYSTEM_LIBRA,
-                List.of(migratedMaterialWithFileType(fileType, "azure/mapped-" + fileType + ".pdf")),
-                Map.of(), documentTypeAccess);
+        final List<MigratedMaterial> materials = List.of(migratedMaterialWithFileType(fileType, "azure/" + fileType + ".pdf"));
 
-        assertThat(materialsAdded, hasSize(1));
-        assertThat(materialsAdded.get(0).getSectionCode(), is(sectionCode));
-        assertThat(materialsAdded.get(0).getDocumentType(), is(section));
+        final List<MaterialAdded> withParentBundle = receiveMaterials(SOURCE_SYSTEM_LIBRA, materials, getSections(), documentTypeAccess);
+        assertThat(withParentBundle, hasSize(1));
+        assertThat(withParentBundle.get(0).getSectionCode(), is(sectionCode));
+        assertThat(withParentBundle.get(0).getDocumentType(), is(section));
+
+        final List<MaterialAdded> withoutParentBundle = receiveMaterials(SOURCE_SYSTEM_LIBRA, materials, Map.of(), documentTypeAccess);
+        assertThat(withoutParentBundle, hasSize(1));
+        assertFiledUnderPrivateSection(withoutParentBundle.get(0), fileType);
     }
 
-    // 0 and 18 (DD-34174) are PSJH rows in LibraSectionCodes; 4000 is in no table and takes the fallback.
+    // 4000 is in neither LibraSectionCodes nor parent bundle, so it takes the fallback.
     @Test
     void shouldFileLibraCodeNotInTableUnderPrivateSection() {
         final List<MaterialAdded> materialsAdded = receiveMaterials(SOURCE_SYSTEM_LIBRA,

@@ -9,34 +9,30 @@
    immutable `Map<String, String>` from LIBRA `fileType` to section code, with
    `Optional<String> sectionCodeFor(String fileType)`. Rows: FR-2 of `01-requirements.md`.
 2. **`MigratedCaseFileAggregate.sectionFor`** (~line 680), LIBRA branch only:
-   1. section code = `LibraSectionCodes.sectionCodeFor(fileType)`, else `PSJH`;
-   2. take the first document-type-access row with that section code (same rule as
+   1. section code = `LibraSectionCodes.sectionCodeFor(fileType)`;
+   2. if found, take the first document-type-access row with that section code (same rule as
       `MigratedCaseFileHandler.findDocumentTypeAccessReferenceData`) and return `(sectionCode, section)`;
-   3. no row for that code → the PSJH row; no PSJH row → throw the existing `NotYetImplementedException`.
+   3. otherwise the parent-bundle section, `sections.get(fileType)`;
+   4. otherwise the PSJH row; no PSJH row → throw the existing `NotYetImplementedException`.
 3. **XHIBIT branch:** unchanged, still `sections.get(fileType)` from parent bundle, throws on a miss.
-4. **Handler:** unchanged. `getSections` still runs once per case because XHIBIT needs it.
+4. **Handler:** unchanged. `getSections` still runs once per case for XHIBIT and the existing LIBRA codes.
 
 Nothing downstream changes: `addMaterial`, `CCDocumentTypeValidationRule`, `MaterialEventProcessor` and the
 court-document path already work from `(sectionCode, section)`.
 
 ## Why each LIBRA result for 0-22 and 99 is unchanged
 
-| fileType | Before (parent bundle) | After (table) |
-|---|---|---|
-| 1, 2, 3, 6, 8, 9 | their target section | same section code in the table |
-| 99 | PSJH | PSJH |
-| 0, 4, 5, 7, 10-22 | no target → PSJH fallback | PSJH |
-| anything else | PSJH fallback | PSJH fallback |
+They are not in the table, so they still resolve through parent bundle, then PSJH, exactly as before.
 
 A code whose section has no document-type-access row went to PSJH before (left out of `getSections`), and still
-does (step 2.3).
+does (step 2.4).
 
 ## Tests
 
 - **Unit, `MigratedCaseFileAggregateTest`:**
   - LIBRA `1006`-`1010` → CS, KWS, WS, KE, TAI with their `documentTypeId` and Case level (parameterised).
-  - LIBRA `1, 2, 3, 6, 8, 9` resolve to IDPC, MCEB, WS, UM, WS, EX with an **empty** `sections` map, proving parent
-    bundle is not used for LIBRA (parameterised).
+  - LIBRA `1, 2, 3, 6, 8, 9` resolve to IDPC, MCEB, WS, UM, WS, EX from parent bundle, and to PSJH with an empty
+    `sections` map, proving they are not in the table (parameterised).
   - LIBRA table code whose section is missing from document type access → PSJH.
   - Existing DD-34174 and XHIBIT tests stay green unchanged.
 - **IT, `ReceiveMigratedCaseFileIT.shouldSendEveryAcceptedLibraBundleForCourtDocumentOnAccept`:** add

@@ -675,19 +675,21 @@ public class MigratedCaseFileAggregate implements Aggregate {
         }
     }
 
-    // An XHIBIT material is filed under its parent-bundle section. A LIBRA material is filed under its
-    // LibraSectionCodes section (ADR-DD-44070); an unmapped LIBRA code, or one whose section is not in
-    // reference data, goes to the private section for Judges and HMCTS (PSJH) instead of failing the case.
+    // A material is filed under its parent-bundle section, except LIBRA codes from 1001 onward, which use
+    // LibraSectionCodes (ADR-DD-44070). An unmapped LIBRA code, or one whose section is not in reference
+    // data, goes to the private section for Judges and HMCTS (PSJH) instead of failing the case.
     private ImmutablePair<String, String> sectionFor(final MigratedMaterial migratedMaterial,
                                                      final Map<String, ImmutablePair<String, String>> sections,
                                                      final List<DocumentTypeAccessReferenceData> documentTypeAccessList,
                                                      final boolean libra) {
+        final Optional<ImmutablePair<String, String>> parentBundleSection = Optional.ofNullable(sections.get(migratedMaterial.getFileType()));
         if (!libra) {
-            return Optional.ofNullable(sections.get(migratedMaterial.getFileType()))
+            return parentBundleSection
                     .orElseThrow(() -> new NotYetImplementedException("File type matching cps bundle code is not found in map"));
         }
         return LibraSectionCodes.sectionCodeFor(migratedMaterial.getFileType())
                 .flatMap(sectionCode -> sectionWithCode(sectionCode, documentTypeAccessList))
+                .or(() -> parentBundleSection)
                 .or(() -> sectionWithCode(PRIVATE_SECTION_CODE, documentTypeAccessList))
                 .orElseThrow(() -> new NotYetImplementedException("File type matching cps bundle code is not found in map"));
     }

@@ -8,7 +8,7 @@
 The LIBRA mapping table `LibraSectionCodes` (`pcfdlrm-domain-aggregate`, introduced by DD-44070 in the same PR)
 gains five rows: `1001 SFR`, `1002 CM`, `1003 WI`, `1004 TD`, `1005 END`. For LIBRA, `sectionFor` looks up
 `fileType` in that table, then takes the first document-type-access row with that section code; a miss goes to
-PSJH. No other code changes.
+parent bundle, then PSJH. No other code changes.
 
 ## Tests
 

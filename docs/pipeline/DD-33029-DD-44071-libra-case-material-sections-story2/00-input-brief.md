@@ -16,8 +16,8 @@ material's `fileType` (bundle code) to a CP case-material section, uploads it to
 Progression has created the case sends it to Progression as a court document. `fileType` is only the lookup
 key: Progression receives the section's `documentTypeId` and name, never the code.
 
-TA decision: codes from `1001` onward are mapped inside pcfdlrm. For LIBRA, one pcfdlrm table holds the whole
-mapping (today's parent-bundle codes plus the new ones); XHIBIT keeps using reference-data parent bundle.
+TA decision: codes from `1001` onward are mapped inside pcfdlrm. Existing LIBRA codes
+and XHIBIT keep using reference-data parent bundle (revised 2026-12-30).
 DD-44070 introduces that table; this story adds five rows to it.
 
 ## Request (as given)

@@ -6,16 +6,16 @@
 ## Finding
 
 LIBRA codes `1006-1010` are in no mapping today, so they fall back to PSJH. The story needs a LIBRA-only
-mapping table in pcfdlrm that holds every LIBRA code, and `sectionFor` must use it for LIBRA.
+mapping table in pcfdlrm for the new codes, and `sectionFor` must use it for LIBRA.
 
 ## Requirements
 
 | ID | Requirement |
 |----|-------------|
-| FR-1 | For a LIBRA case, `fileType` is resolved to a section code through one pcfdlrm-owned LIBRA table. Parent bundle is not used for LIBRA. |
-| FR-2 | The table holds: `1 IDPC`, `2 MCEB`, `3 WS`, `6 UM`, `8 WS`, `9 EX`; `0, 4, 5, 7, 10-22, 99 PSJH`; `1006 CS`, `1007 KWS`, `1008 WS`, `1009 KE`, `1010 TAI`. |
+| FR-1 | For a LIBRA case, `fileType` from `1001` onward is resolved to a section code through a pcfdlrm-owned LIBRA table. Other codes use parent bundle, as today. |
+| FR-2 | The table holds: `1006 CS`, `1007 KWS`, `1008 WS`, `1009 KE`, `1010 TAI`. |
 | FR-3 | The table holds section codes only. Section name, `documentTypeId`, category and access come from reference-data document type access, as today. |
-| FR-4 | A LIBRA `fileType` not in the table goes to PSJH, as today (DD-34174). |
+| FR-4 | A LIBRA `fileType` in neither the table nor parent bundle goes to PSJH, as today (DD-34174). |
 | FR-5 | `fileType` stays as received on the material. Progression gets the section's `documentTypeId` and name, as today. |
 | FR-6 | XHIBIT is unchanged: still resolved through parent bundle, and still throws on a miss. |
 | FR-7 | Existing LIBRA results for `0-22` and `99` are unchanged. |

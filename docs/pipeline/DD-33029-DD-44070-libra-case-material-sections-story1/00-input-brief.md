@@ -39,8 +39,7 @@ errors, THEN the material is in Case materials under the named section for autho
 - **Codes** (user, 2026-12-21): `1006` Case Summary, `1007` Key witness Statements, `1008` Witness Statements,
   `1009` Key Exhibits, `1010` Transcripts ABE interviews. DD-44071 uses `1001-1005`.
 - **Mapping source** (TA): codes from `1001` onward are mapped inside pcfdlrm, not added to reference-data parent
-  bundle. For LIBRA, one pcfdlrm table holds the whole mapping, including today's parent-bundle codes, so LIBRA
-  is not half reference data, half local. XHIBIT keeps using parent bundle.
+  bundle. Existing LIBRA codes (`0-22`, `99`) and XHIBIT keep using parent bundle (revised 2026-12-30).
 
 ## Current behaviour (`team/libra4`)
 
